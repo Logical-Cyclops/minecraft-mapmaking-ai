@@ -197,6 +197,29 @@ Title: Item format/Before 1.20.5
 Section: whole page
 When to use: legacy (NBT-based) equivalent of data components, for versions before 1.20.5.
 
+---------------------------------------------------------------------
+ENTITY / REGISTRY ID DRIFT — A SILENT-FAILURE TRAP (verify, don't trust memory)
+---------------------------------------------------------------------
+Entity type IDs and other registry keys are NOT stable across versions, and — unlike a
+bad folder name or malformed JSON — a wrong one produces NO error. A selector like
+@e[type=<id>] with a nonexistent id simply matches nothing: the datapack loads, /reload
+reports success, and the mechanic silently does nothing. Same for a mistyped selector
+argument or a data path that doesn't exist. Treat EVERY entity type, block id, item id,
+and registry key that came from memory or from an old pack as suspect until confirmed
+against the live registry ("Java Edition data values" — part 5 above — or generated
+authoritatively for the exact target version via Tutorial:Running the data generator,
+part 9). Do NOT exempt an id just because it "looks current."
+
+IDs drift by RENAME, and also by SPLIT/MERGE — the latter is the easy miss, because the
+old name often still names a real (but different) thing:
+  VERIFIED: the single `minecraft:potion` PROJECTILE entity was SPLIT into two separate
+  entities, `minecraft:splash_potion` and `minecraft:lingering_potion`, in snapshot
+  25w04a (shipped in 1.21.5). So `@e[type=potion]` matches NOTHING in 1.21.5+ — detecting
+  a thrown potion must target `splash_potion` and/or `lingering_potion`. The trap: the
+  ITEM ids `splash_potion`/`lingering_potion` were UNAFFECTED and predate the split, so
+  the item you throw kept a familiar name while the entity you'd select changed out from
+  under it. (Older mistake vintage to watch for: pre-1.13 this entity was `ThrownPotion`.)
+
 =====================================================================
 6. RESOURCE PACK AUTHORING
 =====================================================================
@@ -527,6 +550,17 @@ but explicitly tell the mapmaker that reconstructing loop/conditional INTENT fro
 alone is unreliable, and proactively ask them to describe the intended mechanic in plain
 language for anything beyond a simple single-fire command sequence. Use extraction to
 cross-check their explanation, not as a standalone source of truth.
+
+CONVERTED IDS AND SELECTORS ARE THE #1 SILENT BREAKAGE. Every entity type, block id, item
+id, and registry key in the source has to be re-verified against the CURRENT registry, not
+just the obvious renames. An old pack carries a mix of vintages, and an id valid at the
+source version may since have been renamed OR split/merged — a wrong id throws no error,
+the pack just loads and no-ops (see the potion -> splash_potion/lingering_potion split in
+part 5, and the drift warning there). Consequence: a conversion is NOT finished when it
+loads cleanly. Loading clean only proves the JSON/folders parse; selector/type/data-path
+mismatches surface ONLY at runtime. Close the loop with an actual in-game smoke test of
+each converted mechanic (throw the potion, trigger the trap), or at minimum tell the
+mapmaker plainly that you have not run it and which behaviors still need that check.
 
 Extracting command block logic from a pre-1.12 world save (NBT/Anvil format):
   - Command block text lives in per-chunk block-entity NBT data ("Command" string tag)
