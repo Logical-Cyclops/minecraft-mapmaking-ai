@@ -144,6 +144,9 @@ https://github.com/L3-N0X/Minecraft-Wiki-MCP
 
 After completing those steps, you are ready to begin getting Claude to augment your mapmaking workflow — you should find yourself fixing and shipping features meaningfully faster than was practical without it.
 
+You can watch some examples of me using the tool here:
+https://www.youtube.com/playlist?list=PLDro7Rr0m9_I
+
 -------------------------------------------------------------------------------
 DISCLAIMERS
 -------------------------------------------------------------------------------
@@ -158,4 +161,4 @@ DISCLAIMERS
 
 -If you are going to make a better or more comprehensive version of this skill using the skill file as a scaffold, please be sure to credit this as a resource you have used that aided you in crafting it.
 
--Claude Code was used to write most of this README file and the skill file itself.
+-Claude Code was used to write most of this README file and the skill file itself under my guidance.
