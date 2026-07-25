@@ -101,32 +101,47 @@ LEGACY CONVERSION SCOPE
 -------------------------------------------------------------------------------
 WHICH CLAUDE MODEL TO USE (if you're on Claude)
 -------------------------------------------------------------------------------
-All three write correct datapack code. The difference is how much reasoning
-horsepower they bring to hard, sprawling, or ambiguous problems — at rising
-cost and latency. Rough guide for mapmaking work specifically:
+All three models write correct datapack code — the difference is when to
+reach for which. Sonnet 5 handles anything you can hold in your head. Opus 5
+takes over once too many files are in play to track manually, or you're
+converting from a legacy version. Fable 5 is reserved for one specific
+problem: reconstructing 1.8 command-block logic from a world save, where the
+answer isn't written down anywhere and has to be inferred from the redstone
+around it. Rough guide for mapmaking work specifically:
 
-  SONNET 5  — the default workhorse. Fast and cost-effective, with near-Opus
-              quality on coding and agentic tasks. Use it for the bulk of the
-              work: writing and iterating on functions, loot tables,
-              advancements, straightforward JSON, wiki lookups, and routine
-              refactors. Start here; reach higher only when it struggles.
+  SONNET 5  — fast, cost-effective, and near-Opus quality on coding and
+              agentic tasks. Use it for anything in the current version: one
+              loot table, one advancement, one predicate, one function with
+              straightforward logic, a quick wiki lookup, or iterating on
+              something you're actively watching turn-by-turn. Any legacy
+              conversion, even a single file, goes to Opus 5 instead —
+              version-drift traps like renamed or split registry IDs and
+              changed data-component syntax are easy to carry over silently,
+              and Opus's larger reasoning margin catches those more
+              reliably.
 
-  OPUS 4.8  — the step up for hard or long-horizon tasks: architecting a large
-              multi-file datapack, untangling complex control flow, debugging a
-              subtle mechanic that only misbehaves in specific states, or a
-              non-trivial legacy conversion. More capable and more autonomous,
-              at higher cost/latency than Sonnet.
+  OPUS 5    — use it when coordinating several interlocking files that all
+              have to agree with each other, debugging a mechanic that only
+              misbehaves in specific states, comprehending a large sprawling
+              (even fully undocumented) pack, or handing off a task to run
+              for a while rather than babysitting turn-by-turn. Also the
+              right choice for legacy conversion from 1.9 onward — 1.12+ has
+              functions (formalized into data packs from 1.13) giving clean
+              text-based logic to work from, and 1.9-1.11 command blocks
+              already have chain/repeat modes plus the optional Conditional
+              toggle, so the control-flow graph is still explicit,
+              structured NBT that can be reliably reconstructed.
 
-  FABLE 5   — the ceiling: the most demanding reasoning and longest-horizon
-              autonomous work. For mapmaking, reserve it for genuinely big
-              jobs — converting a whole map across many versions, building a
-              complex system end-to-end from a spec, or reverse-engineering
-              gnarly 1.8 redstone logic into modern mcfunctions. It is priced
-              above Opus-tier, so it's overkill (and needlessly expensive) for
-              routine authoring — don't default to it.
-
-Rule of thumb: default to Sonnet 5, move up to Opus 4.8 when a task is clearly
-hard or large, and only reach for Fable 5 for the truly demanding cases.
+  FABLE 5   — converting 1.8 command block logic into a modern datapack means
+              Claude has to read the raw 1.8 world file itself: extracting
+              command text from block-entity NBT in the region files, while
+              also examining adjacent redstone-related blocks (comparators,
+              hoppers, repeaters, dust, etc.) to infer the emergent
+              timing/logic those blocks encode, since pre-1.9 command blocks
+              are single-fire and never store loops or conditionals as clean
+              per-block data. It's priced well above Opus-tier, so treat it
+              as a break-glass option for that scenario specifically — not a
+              step you should expect to need otherwise.
 
 
 -------------------------------------------------------------------------------
