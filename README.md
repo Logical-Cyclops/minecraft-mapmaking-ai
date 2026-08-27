@@ -1,0 +1,143 @@
+# About
+
+An LLM skill file that turns your AI agent into a Minecraft Java
+Edition mapmaking assistant. It instructs your agent
+where in the Minecraft Wiki it's supposed to search for mapmaker-related information; that way it does so as efficiently as possible and properly assists with a mapmaking dev task free of hallucination and syntax errors.
+
+It's meant to work in tandem with this MCP: https://github.com/L3-N0X/Minecraft-Wiki-MCP
+
+## How to install
+
+1. Ensure you have an LLM harness (such as Claude Code, Opencode, Kimi Code, etc.) with agent-skill and Model Context Protocol capability installed in your command line interface (aka terminal).
+
+2. Have your harness connect to this MCP:
+   https://github.com/L3-N0X/Minecraft-Wiki-MCP
+
+3. Have your harness copy the `minecraft-mapmaking/` folder from this repo (it contains `SKILL.md` and `references/wiki-reference.txt`) into its skills directory.
+
+4. Verify that your harness can reach the wiki MCP and that the `minecraft-mapmaking` skill is installed.
+
+After completing those steps, you are ready to begin having your LLM agent augment your mapmaking workflow. You should find yourself fixing and shipping features meaningfully faster than what could be done by hand.
+
+You can watch some examples of me using the tool in action here:
+https://www.youtube.com/playlist?list=PLDro7Rr0m9_I
+
+## Things that this skill file will enable it to do
+
+- Write syntactically correct, current-version datapack content: functions,
+  loot tables, advancements, item modifiers, predicates,
+  recipes, tags, custom dimensions/worldgen, enchantments, dialogs, trial
+  spawners, and the rest of the data-driven registries.
+
+- Author resource-pack content: models, blockstates, item/predicate models,
+  fonts, atlases, sounds.
+
+- Write and reason about a correct `pack.mcmeta` (`pack_format` / `min_format` /
+  `max_format`) and the correct, current folder structure for a target version.
+
+- Look up commands, block/item/entity IDs, data components (1.20.5+) or the
+  legacy NBT item format (pre-1.20.5), server config (RCON, MSMP,
+  `server.properties`, ops/permissions), ticks, and timing mechanics — pulling
+  the actual wiki page rather than guessing.
+
+- Help with practical technique: raycasting via local (caret) coordinates,
+  falling-block mechanics, offline multiplayer testing, and generating
+  authoritative JSON reports straight from the game jar via the data generator.
+
+- Know when to tell you "`/reload` will pick this up" vs. "this needs a
+  world/server restart" (experimental / dynamic-registry content).
+
+- Read the actual project you already have and scaffold new content from it,
+  rather than inventing structure from scratch.
+
+## Limitations
+
+- This is a tool only meant to be used by advanced mapmakers, not by individuals with limited to no understanding of mapmaking at all. It works best at refining, extending, or updating existing work rather than making, say, an entire minigame from scratch (not that it can't, just that it isn't optimized or intended to be used for vibecoding purposes).
+
+- The wiki reference snapshots (`pack_format` table, folder structure, reload
+  behavior) are point-in-time. When a Minecraft version or registry newer than
+  the wiki reference snapshot comes up, the agent is instructed to re-verify live rather than
+  trust the snapshot.
+
+- Even with the MCP, skill file, and the wiki reference snapshot file
+  combined, the agent may still make minor logical mistakes or miss some things
+  due to edge cases. The likelihood of this occurring increases the more it
+  does at once autonomously. So keep the scope limited where practical, and
+  always review what it plans to do in your project before you give it the
+  green light to modify or create any datapack files or logic.
+
+## Legacy conversion scope
+
+- Supported back to Minecraft 1.8 (The Bountiful Update). Requests to convert
+  anything older are declined.
+
+- 1.12 and later: smoothest — command logic already lives as text (`.mcfunction`).
+
+- 1.9-1.11: high confidence — command blocks carry chain/repeat/conditional
+  logic as structured NBT data that can be extracted cleanly from the world's region files.
+
+- 1.8: harder. Loops and conditionals were built from redstone (clocks, logic
+  gates, comparator/scoreboard tricks), which isn't clean per-block data. The agent
+  can extract command text automatically, but for anything beyond simple
+  single-fire sequences you'll be asked to describe the intended mechanic in plain
+  language so the behavior can be reconstructed reliably.
+
+## Which Claude model to use (if you're on Claude)
+
+All three models write correct datapack code — the difference is when to
+reach for which. Sonnet 5 handles anything you can hold in your head. Opus 5
+takes over once too many files are in play to track manually, or you're
+converting from a legacy version. Fable 5 is reserved for one specific
+problem: reconstructing 1.8 command-block logic from a world save, where the
+answer isn't written down anywhere and has to be inferred from the redstone
+around it. Rough guide for mapmaking work specifically:
+
+- **SONNET 5** — fast, cost-effective, and near-Opus quality on coding and
+  agentic tasks. Use it for anything in the current version: one
+  loot table, one advancement, one predicate, one function with
+  straightforward logic, a quick wiki lookup, or iterating on
+  something you're actively watching turn-by-turn. Any legacy
+  conversion, even a single file, goes to Opus 5 instead —
+  version-drift traps like renamed or split registry IDs and
+  changed data-component syntax are easy to carry over silently,
+  and Opus's larger reasoning margin catches those more
+  reliably.
+
+- **OPUS 5** — use it when coordinating several interlocking files that all
+  have to agree with each other, debugging a mechanic that only
+  misbehaves in specific states, comprehending a large sprawling
+  (even fully undocumented) pack, or handing off a task to run
+  for a while rather than babysitting turn-by-turn. Also the
+  right choice for legacy conversion from 1.9 onward — 1.12+ has
+  functions (formalized into data packs from 1.13) giving clean
+  text-based logic to work from, and 1.9-1.11 command blocks
+  already have chain/repeat modes plus the optional Conditional
+  toggle, so the control-flow graph is still explicit,
+  structured NBT that can be reliably reconstructed.
+
+- **FABLE 5** — converting 1.8 command block logic into a modern datapack means
+  Claude has to read the raw 1.8 world file itself: extracting
+  command text from block-entity NBT in the region files, while
+  also examining adjacent redstone-related blocks (comparators,
+  hoppers, repeaters, dust, etc.) to infer the emergent
+  timing/logic those blocks encode, since pre-1.9 command blocks
+  are single-fire and never store loops or conditionals as clean
+  per-block data. It's priced well above Opus-tier, so treat it
+  as a break-glass option for that scenario specifically — not a
+  step you should expect to need otherwise.
+
+## Disclaimers
+
+- I cannot attest to whether this skill file will deliver good results on all LLM models and harnesses. Claude and its accompanying Claude Code harness were the only ones I have tried this on, so your mileage will vary with other models and harnesses.
+
+- I am not the creator of the Minecraft Wiki Model Context Protocol that I link to in this repo. So I cannot answer any technically detailed questions about it or give any support of any kind that pertains to it.
+
+- No support will be given for any issues you may run into as a result of using this skill. Use this at your own risk.
+
+- It should be worth repeating again so the point is made clear that this is NOT a tool meant for, or designed, in any way, shape, or form, to be a tool for vibe coding datapacks or to do any kind of vibe mapmaking. It is intended for advanced mapmakers who are pretty seasoned in what they do with their craft already and know what they're doing. Ignoring this warning will just cause you to burn through your usage limits to the ground very fast.
+
+- If you are going to make a better or more comprehensive version of this skill using the skill file as a scaffold, please be sure to credit this as a resource you have used that aided you in crafting it.
+
+- Claude Code was used to write most of this README file and the skill file itself under my guidance.
+
+- Given that the effectiveness of this tool relies on the LLM reading the Minecraft Wiki, which is licensed under Creative Commons BY-NC-SA 3.0 and written by volunteers who are not compensated for their time or contributions, you are advised not to use this for commercial purposes.

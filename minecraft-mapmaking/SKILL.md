@@ -37,12 +37,12 @@ knowledge is likely stale. In priority order:
    verified static tables (`pack_format`, current folder structure, `/reload`
    vs. restart behavior). Read it whenever you need to look something up; it
    tells you *which* wiki page and section answers a given question.
-3. **Fetch the live wiki** via the `minecraft-wiki` MCP tools (and `WebFetch`
-   for template-heavy content — see below) when you need detail the reference
-   only points at. Prefer this over answering datapack/format questions from
-   memory.
+3. **Fetch the live wiki** via the `minecraft-wiki` MCP tools (and your
+   harness's web-fetch tool — `WebFetch` in Claude Code — for template-heavy
+   content, see below) when you need detail the reference only points at.
+   Prefer this over answering datapack/format questions from memory.
 
-## Using the minecraft-wiki MCP (and when WebFetch is required instead)
+## Using the minecraft-wiki MCP (and when a web fetch is required instead)
 
 The MCP tools take page **titles**, not URLs, and have no `#fragment` support.
 The standard lookup is:
@@ -57,18 +57,19 @@ The standard lookup is:
    `("Java Edition technical")` (primary nets), or the smaller
    `Resource_packs` / `Sounds` / `Textures` / `Font` categories.
 
-**Template-broken content — use WebFetch, not the MCP.** The MCP parses raw
+**Template-broken content — use your web-fetch tool, not the MCP.** The MCP parses raw
 wikitext and cannot render MediaWiki template/Lua macros, so a lot of the
 highest-value structured content comes back as a dead `[[:Template:...]]` stub,
 a `Lua error: mw.text.jsonDecode` + base64 garbage, or blank tree entries. This
 is confirmed broken for: any `Template:`-namespace page, navboxes, `{{HistoryTable}}`
 (version-history changelogs), and the `{{File}}` / `{{Datapackdirectory}}` /
 `{{Datapackformat}}` templates (folder trees, the `pack_format` table). When you
-see any of those signatures, **retry with `WebFetch` on
+see any of those signatures, **retry with your web-fetch tool on
 `https://minecraft.wiki/w/<Title>`** — it reads MediaWiki's already-rendered
-HTML and works. WebFetch summarizes through a smaller model, so for a
-large/critical table, spot-check 2–3 values against a dedicated page (e.g. a
-specific version's infobox) rather than trusting one big fetch blind.
+HTML and works. Some harnesses summarize a fetched page through a smaller model
+rather than returning it verbatim, so for a large/critical table, spot-check
+2–3 values against a dedicated page (e.g. a specific version's infobox) rather
+than trusting one big fetch blind.
 Part 1 of the reference file has the full detail.
 
 ## pack.mcmeta, folder structure, and /reload behavior
@@ -82,7 +83,7 @@ Two rules:
   the *folder names* come from the static tables.
 - **Staleness guard:** if the task targets a Minecraft version, registry, or
   feature that is **not present** in the static tables, treat that absence as a
-  signal to re-verify live via WebFetch (`Data_pack`,
+  signal to re-verify live via web fetch (`Data_pack`,
   `Tutorial:Creating_a_data_pack`, `Commands/reload`) — do not extrapolate past
   the edge of the tables, and do not assume a missing item doesn't exist.
 
@@ -100,7 +101,7 @@ components), mention the live-reloadable path if the user wants fast iteration.
 requests for anything older — state it as a deliberate product boundary, not a
 technical impossibility.
 
-For understanding how any feature's format evolved, **WebFetch the concept's
+For understanding how any feature's format evolved, **web-fetch the concept's
 wiki page and read its "History" section** (the MCP can't render those). No
 feature predates its own introduction — loot tables 1.9, functions 1.12, formal
 data packs 1.13 — so don't look for history before a feature existed.
@@ -152,6 +153,7 @@ requested and the world save is available:
 This skill is meant to run anywhere. Anything you write, install, or shell out
 to must work identically on Windows, macOS, and Linux — no OS-specific commands
 or assumptions about a particular package manager. Everything the skill relies
-on (the minecraft-wiki MCP, WebFetch, reading the user's project files) should
+on (the minecraft-wiki MCP, a web-fetch tool, reading the user's project files)
+should
 degrade gracefully if unavailable: say what's missing and continue with what you
 have rather than failing silently.
