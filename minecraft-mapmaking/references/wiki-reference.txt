@@ -160,7 +160,9 @@ Title: Tutorial:Creating a data pack
 Section: "Pack min_format and max_format" (also see "Pack format")
 When to use: reference when creating a datapack. Always know what Minecraft version the
 pack targets. NOTE: this section's own table is template-broken (see part 1, #6) — use the
-verified static pack_format table in part 8 instead of re-fetching this live.
+verified static pack_format table in part 10 instead of re-fetching this live. For a
+version past that table's last row, web-fetch `Pack format` § "Data pack format history"
+(see part 1, #6) — it also lists each format's breaking changes.
 
 Title: Item modifier
 Section: whole page
@@ -375,9 +377,10 @@ pack_format bumps, new registries/folders, new experimental-settings entries, et
 
 Rule: if a task involves a Minecraft version, registry, or feature that is NOT found in
 these static tables, treat that absence as a signal to re-verify via a web fetch on the live
-page (Data_pack, Tutorial:Creating_a_data_pack, or Commands/reload as relevant — see part
-1, #6) rather than assuming the static snapshot is still complete or that the
-version/feature doesn't exist. Do not silently extrapolate past the edge of these tables.
+page (Pack_format, Data_pack, Tutorial:Creating_a_data_pack, or Commands/reload as
+relevant — see part 1, #6) rather than assuming the static snapshot is still complete or
+that the version/feature doesn't exist. Do not silently extrapolate past the edge of these
+tables.
 
 =====================================================================
 10. VERIFIED STATIC REFERENCE: pack_format TABLE
@@ -394,7 +397,7 @@ Format | Versions           | Key changes
 -------|--------------------|-----------------------------------------------------------
 4      | 1.13–1.14.4        | Initial pack format
 5      | 1.15–1.16.1        | Added predicates
-6      | 1.16.2–1.16.5       | Custom world generation support (experimental)
+6      | 1.16.2–1.16.5      | Custom world generation support (experimental)
 7      | 1.17–1.17.1        | /item replaced /replaceitem; loot function updates
 8      | 1.18–1.18.1        | Loot function field requirements changed
 9      | 1.18.2             | /locate command syntax restructured
@@ -402,20 +405,21 @@ Format | Versions           | Key changes
 12     | 1.19.4             | Damage types added; biome precipitation changed
 15     | 1.20–1.20.1        | Sign NBT restructured
 18     | 1.20.2             | Function macros; namespaced effect IDs
-26     | 1.20.3–1.20.4       | Stricter text components; grass renamed
-41     | 1.20.5–1.20.6       | NBT->data components; sweeping enchantment renamed
+26     | 1.20.3–1.20.4      | Stricter text components; grass renamed
+41     | 1.20.5–1.20.6      | NBT->data components; sweeping enchantment renamed
 48     | 1.21–1.21.1        | Data-driven enchantments/paintings; folder renames
                             | (this is when datapack folders went plural -> singular,
-                            | e.g. loot_tables/ -> loot_table/ — see part 9)
-57     | 1.21.2–1.21.3       | Attribute ID changes; component format changes
+                            | e.g. loot_tables/ -> loot_table/ — see part 11)
+57     | 1.21.2–1.21.3      | Attribute ID changes; component format changes
 61     | 1.21.4             | TNT minecart/furnace field renames
 71     | 1.21.5             | Text as objects in NBT; GameTest system
 80     | 1.21.6             | Cloud height field; /datapack create command
-81     | 1.21.7–1.21.8       | Added music disc/sound event
-88.0   | 1.21.9–1.21.10      | Pack format now includes a minor-version component
+81     | 1.21.7–1.21.8      | Added music disc/sound event
+88.0   | 1.21.9–1.21.10     | Pack format now includes a minor-version component
 94.1   | 1.21.11            | Stopwatch commands; environment attributes
-101.1  | 26.1–26.1.2         | Data-driven villager trades; world clocks
+101.1  | 26.1–26.1.2        | Data-driven villager trades; world clocks
 107.1  | 26.2               | Sulfur cube system additions
+121.0  | 26.3               | /compute; /posteffect; new item components; signs don't run click events by default
 
 =====================================================================
 11. VERIFIED STATIC REFERENCE: CURRENT DATAPACK FOLDER STRUCTURE (post-1.21, singular names)

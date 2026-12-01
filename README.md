@@ -85,25 +85,25 @@ https://www.youtube.com/playlist?list=PLDro7Rr0m9_I
 ## Which Claude model to use (if you're on Claude)
 
 All three models write correct datapack code — the difference is when to
-reach for which. Sonnet 5 handles anything you can hold in your head. Opus 5
+reach for which. Sonnet handles anything you can hold in your head. Opus
 takes over once too many files are in play to track manually, or you're
-converting from a legacy version. Fable 5 is reserved for one specific
+converting from a legacy version. Fable is reserved for one specific
 problem: reconstructing 1.8 command-block logic from a world save, where the
 answer isn't written down anywhere and has to be inferred from the redstone
 around it. Rough guide for mapmaking work specifically:
 
-- **SONNET 5** — fast, cost-effective, and near-Opus quality on coding and
+- **SONNET** — fast, cost-effective, and near-Opus quality on coding and
   agentic tasks. Use it for anything in the current version: one
   loot table, one advancement, one predicate, one function with
   straightforward logic, a quick wiki lookup, or iterating on
   something you're actively watching turn-by-turn. Any legacy
-  conversion, even a single file, goes to Opus 5 instead —
+  conversion, even a single file, goes to Opus instead —
   version-drift traps like renamed or split registry IDs and
   changed data-component syntax are easy to carry over silently,
   and Opus's larger reasoning margin catches those more
   reliably.
 
-- **OPUS 5** — use it when coordinating several interlocking files that all
+- **OPUS** — use it when coordinating several interlocking files that all
   have to agree with each other, debugging a mechanic that only
   misbehaves in specific states, comprehending a large sprawling
   (even fully undocumented) pack, or handing off a task to run
@@ -115,7 +115,7 @@ around it. Rough guide for mapmaking work specifically:
   toggle, so the control-flow graph is still explicit,
   structured NBT that can be reliably reconstructed.
 
-- **FABLE 5** — converting 1.8 command block logic into a modern datapack means
+- **FABLE** — converting 1.8 command block logic into a modern datapack means
   Claude has to read the raw 1.8 world file itself: extracting
   command text from block-entity NBT in the region files, while
   also examining adjacent redstone-related blocks (comparators,

@@ -83,7 +83,7 @@ Two rules:
   the *folder names* come from the static tables.
 - **Staleness guard:** if the task targets a Minecraft version, registry, or
   feature that is **not present** in the static tables, treat that absence as a
-  signal to re-verify live via web fetch (`Data_pack`,
+  signal to re-verify live via web fetch (`Pack_format`, `Data_pack`,
   `Tutorial:Creating_a_data_pack`, `Commands/reload`) — do not extrapolate past
   the edge of the tables, and do not assume a missing item doesn't exist.
 
