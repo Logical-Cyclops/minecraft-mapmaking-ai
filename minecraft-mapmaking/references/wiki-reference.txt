@@ -14,8 +14,9 @@ commercially, and license any version you redistribute under the same terms.
 
 (reference material for the minecraft-mapmaking skill, not the skill itself; bundled inside the skill as references/wiki-reference.txt.
 Audience: advanced mapmakers speeding up an existing workflow, not beginners vibecoding from
-scratch. Default to reading the mapmaker's actual existing project — pack.mcmeta, folder
-layout — as ground truth before reaching for any lookup below, live or static.
+scratch. Once the task is known, default to reading the relevant parts of the mapmaker's
+existing project — pack.mcmeta, folder layout — as ground truth before reaching for any
+lookup below, live, offline or static.
 This list is a starting point, not exhaustive — see the fallback-discovery guidance in
 part 1 for how to find things not named here.
 This file should work identically on Windows/Mac/Linux — no OS-specific commands anywhere
@@ -95,6 +96,107 @@ take page TITLES, not URLs, and have no concept of a "#fragment" anchor.
    against their own dedicated pages (e.g. a specific version's infobox) rather than
    trusting one big-table fetch blind.
 7. Never target a page titled "Template:..." directly as a lookup — always broken (see #6).
+
+=====================================================================
+1b. OFFLINE SNAPSHOT (KIWIX .zim) — SAME PAGE MAP, LOCAL COPY
+=====================================================================
+
+Kiwix publishes the English Minecraft Wiki as an offline snapshot roughly every three
+months (minecraft.wiki_en_all_YYYY-MM.zim or minecraft.wiki_en_all_full_YYYY-MM.zim, about
+2 GB). The bundled scripts/wikizim.py sets it up, keeps it current, and reads it.
+Everything lives in ~/minecraft-mapmaking-data/, a visible folder in the user's home:
+  wiki/            the snapshot, plus wiki/venv (a private Python environment with libzim)
+  reports/<ver>/   data-generator reports (part 1c)
+  state.json       {"offline_wiki": {"declined": DATE, "last_update_check": DATE, ...}}
+
+SETUP AND UPKEEP — `status`, run at the start of every session, does all the checking:
+  - It reports Python, libzim, the installed snapshot and the newest release it covers, and
+    asks download.kiwix.org for a newer snapshot at most once per calendar day (the date
+    is kept in state.json; offline, the check is skipped and retried next session).
+  - It prints what to offer. Ask first, and run `setup` (installs libzim, ~25 MB) or
+    `download` (resumable, picks the fastest mirror, SHA-256 verified) only on a yes.
+    `download --remove-old` deletes older snapshots after a verified download; ask whether
+    the user wants that.
+  - Record a "no" with `decline` (the whole offline wiki) or `skip-update` (that update
+    only), so the user isn't asked again. `undecline` reverses a decline.
+  - Needs Python 3.11+. libzim (GPL-3.0-or-later) has wheels for Windows x64, macOS 13+ and
+    Linux x86-64/arm64. The .zim is compressed: file-read and grep tools can't read it.
+
+READING — the MCP workflow, locally (the newest snapshot is used; --zim PATH overrides):
+     MCP call                                   offline equivalent
+     minecraft_wiki_get_page(title)             wikizim.py page "<Title>"
+     (whole page)                               wikizim.py full "<Title>"
+     minecraft_wiki_get_section(title, i)       wikizim.py section "<Title>" "<Section name>"
+     minecraft_wiki_search(query)               wikizim.py suggest "<q>"   (titles)
+                                                wikizim.py search "<q>"    (full text)
+     minecraft_wiki_get_category_members(c)     wikizim.py category <Name>
+  Every Title/Section entry in this file works unchanged (snapshot paths are the titles,
+  with spaces as underscores). Prefer section NAMES: the script numbers h2–h6 itself, and
+  that need not match the MCP's numbering. Every result starts with [offline snapshot DATE
+  | page last edited DATE | rev N]; cite the snapshot date when an answer rests on it.
+
+WHAT IS BETTER OFFLINE: everything part 1 #6 describes as template-generated comes out
+complete (verified: the Datapackdirectory folder tree, the Datapackformat/pack_format
+table, HistoryTable changelogs), verbatim, with no summarizing model. That is why the
+snapshot is the FIRST source whenever it covers the target version.
+
+WHAT IS WORSE OFFLINE — the snapshot is frozen:
+  - VERSION GATE: `status` and `info` print "covers releases up to JE X", read from the
+    Java Edition page's "Latest version" field. Target X or older, or a history/legacy
+    question: use the snapshot. Target newer than X: use the live wiki for anything about
+    how things work in that version, not just its own page, because general pages (Loot
+    table, Data component format) describe the format as of the snapshot date. A page
+    calling the target "upcoming"/"planned", or an inline "[upcoming: JE x]" marker, means
+    the same. Observed: the 2026-08 snapshot covers up to 26.2 and calls 26.3 "upcoming".
+  - Offline with a too-old snapshot: use it, but tell the user which facts couldn't be
+    verified for their version. Never guess silently.
+  - Pages created or renamed after the snapshot are absent ("Biome definition (Java
+    Edition)" existed only under its old title "Biome definition" in 2026-08). Missing ⇒
+    suggest/search, then live; never conclude "doesn't exist".
+  - Not included: the Template:, Module:, Minecraft Wiki:, User: and Talk: namespaces.
+  - Snapshots are made automatically and can capture a vandalized revision; spot-check
+    anything surprising.
+  - Full-text search ranks noisily (Bedrock pages often outrank Java ones); prefer exact
+    title → suggest → search.
+
+=====================================================================
+1c. DATA-GENERATOR REPORTS — THE GAME'S OWN LISTS, PER VERSION
+=====================================================================
+
+Every server.jar since 1.13 contains Mojang's data generator (see "Tutorial:Running the
+data generator", part 9). The bundled scripts/mcdatagen.py (standard library only) runs it
+and caches the reports in ~/minecraft-mapmaking-data/reports/<version>/:
+  registries.json        every ID in every built-in registry (entity types, items, blocks,
+                         effects, particles, sounds...); from 1.14
+  blocks.json            every block, with its state properties and allowed values
+  commands.json          the full command tree
+  items.json             item IDs (1.13 only; later versions have them in registries.json)
+  item_components.json   default components per item, when the jar provides them
+  datapack.json          the data-pack folders and which are experimental; recent versions
+  json-rpc-api-schema.json   the Minecraft Server Management Protocol schema, when present
+  data_index.json        IDs of the vanilla data files inside the jar (loot tables,
+                         recipes, tags, enchantments, worldgen...), made by the script
+
+GENERATING: `generate <version>` on its own prints a plan: the Java version required (read
+from Mojang's version manifest; e.g. 26.3 needs Java 25, 1.13 needs Java 8) and the
+server.jar download (30–60 MB, deleted afterwards). Ask the user, then add --yes. If Java
+is missing or too old, tell the user which version to install rather than installing it.
+It takes seconds once Java is there, needs internet once per version, and lookups work
+offline afterwards. No Minecraft EULA acceptance is involved.
+
+COMMANDS: check <ver> <pack> flags IDs absent from that version (namespaced IDs in any
+.mcfunction/.json file, selector type= values, and the ID arguments of summon, give,
+setblock, fill, effect give, particle, playsound and enchant). Also: lookup <ver> <id>,
+block <ver> <block>, command <ver> <name>, registry <ver> [name [filter]], folders <ver>,
+list.
+
+LIMITS: IDs only, not command syntax, JSON structure, NBT/component values or logic. Not
+resource-pack IDs (models, textures, custom sounds) either; those can show up as false
+positives. Some JSON "type" values in older versions were hard-coded rather than registry
+entries, so expect a few false positives there; judge each flag. 1.13 has no
+registries.json, so only item/block arguments in commands are checked there. Nothing
+before 1.13: for the source side of a legacy conversion, use the wiki's History sections
+(part 13).
 
 =====================================================================
 2. VERSIONING
@@ -224,7 +326,9 @@ argument or a data path that doesn't exist. Treat EVERY entity type, block id, i
 and registry key that came from memory or from an old pack as suspect until confirmed
 against the live registry ("Java Edition data values" — part 5 above — or generated
 authoritatively for the exact target version via Tutorial:Running the data generator,
-part 9). Do NOT exempt an id just because it "looks current."
+part 9). Do NOT exempt an id just because it "looks current." The bundled
+`mcdatagen.py check <version> <pack>` does this mechanically from those generated reports
+(part 1c).
 
 IDs drift by RENAME, and also by SPLIT/MERGE — the latter is the easy miss, because the
 old name often still names a real (but different) thing:
@@ -347,7 +451,8 @@ Title: Tutorial:Running the data generator
 Section: whole page
 When to use: generating authoritative JSON reports (blocks, items, registries, commands,
 recipes) straight from the actual client/server jar for a specific version — use this
-instead of trusting a wiki page that might lag behind the target version.
+instead of trusting a wiki page that might lag behind the target version. The bundled
+scripts/mcdatagen.py runs it for you (part 1c); read this page for its other outputs.
 
 Title: Minecraft Wiki:Projects/wiki.vg merge/Data Generators
 Section: whole page
@@ -544,9 +649,10 @@ later. This is a deliberate product-scope choice, not a hard technical wall — 
 plainly to the mapmaker rather than justifying it as a limitation. Decline/flag requests
 for anything predating 1.8.
 
-For legacy->current conversion in general (any version, any feature): use a web fetch on the
-relevant wiki page(s) and ask for the "History" section (see part 1, #6) — this gives a
-real chronological changelog, not a guess. No feature predates its own introduction: loot
+For legacy->current conversion in general (any version, any feature): read the "History"
+section of the relevant wiki page(s), from the offline snapshot when one is installed
+(part 1b; old History entries don't change), otherwise via a web fetch (see part 1, #6) —
+this gives a real chronological changelog, not a guess. No feature predates its own introduction: loot
 tables start at 1.9, functions at 1.12, formal data packs at 1.13 — don't look for history
 before a feature existed.
 
@@ -576,7 +682,9 @@ source version may since have been renamed OR split/merged — a wrong id throws
 the pack just loads and no-ops (see the potion -> splash_potion/lingering_potion split in
 part 5, and the drift warning there). Consequence: a conversion is NOT finished when it
 loads cleanly. Loading clean only proves the JSON/folders parse; selector/type/data-path
-mismatches surface ONLY at runtime. Close the loop with an actual in-game smoke test of
+mismatches surface ONLY at runtime. Run `mcdatagen.py check` on the converted pack first
+(part 1c): it catches the ID half of this before the pack is ever loaded. Then close the
+loop with an actual in-game smoke test of
 each converted mechanic (throw the potion, trigger the trap), or at minimum tell the
 mapmaker plainly that you have not run it and which behaviors still need that check.
 
@@ -612,4 +720,5 @@ title, or to the category fallbacks in part 1, #5 ("Data_packs" and "Java Editio
 technical" primarily) to browse the wiki's own live index instead of guessing. When a
 minecraft-wiki MCP call comes back looking broken (dead template links, Lua-error/base64
 garbage, blank tree entries), retry via a web fetch on the same page title before concluding
-the information isn't available (part 1, #6).
+the information isn't available (part 1, #6). Offline, the same fallbacks work through
+wikizim.py suggest/search/category (part 1b), subject to its version gate.

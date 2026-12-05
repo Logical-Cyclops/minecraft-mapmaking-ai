@@ -1,0 +1,558 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Minecraft Java Edition data-generator reports: the game's own lists, per version.
+
+Runs Mojang's built-in data generator (in every server.jar since 1.13) and caches
+its reports, then answers lookups from them. Standard library only. Needs Java to
+generate (the version the game requires; `generate` says which).
+
+Reports are cached in <data dir>/reports/<version>/, where the data dir is
+~/minecraft-mapmaking-data (override with the MINECRAFT_MAPMAKING_DATA environment
+variable). The server.jar is downloaded to a temporary folder and deleted afterwards.
+
+Usage:
+  mcdatagen.py list                          versions with cached reports
+  mcdatagen.py generate VERSION [--jar PATH] [--java PATH] [--yes]
+                                             make the reports (asks nothing itself:
+                                             without --yes it only says what it would
+                                             download, so the agent can ask the user)
+  mcdatagen.py check    VERSION PACK_DIR     flag IDs in a pack that don't exist in VERSION
+  mcdatagen.py lookup   VERSION ID           where an ID exists (registry, block, data)
+  mcdatagen.py registry VERSION [NAME [FILTER]]   registry names, or one registry's entries
+  mcdatagen.py block    VERSION BLOCK        a block's state properties and values
+  mcdatagen.py command  VERSION NAME [DEPTH] a command's syntax, from the command tree
+  mcdatagen.py folders  VERSION              data-pack folders (datapack.json, recent versions only)
+"""
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+import zipfile
+from datetime import date
+from pathlib import Path
+
+MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+UA = {"User-Agent": "minecraft-mapmaking-skill/1 (mcdatagen.py)"}
+KEEP_REPORTS = ("registries.json", "blocks.json", "commands.json", "datapack.json",
+                "items.json", "json-rpc-api-schema.json")
+
+
+def data_dir():
+    return Path(os.environ.get("MINECRAFT_MAPMAKING_DATA")
+                or Path.home() / "minecraft-mapmaking-data")
+
+
+def report_dir(version):
+    return data_dir() / "reports" / version
+
+
+def fetch_json(url):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r:
+        return json.load(r)
+
+
+# --- generate ------------------------------------------------------------------
+
+def version_info(version):
+    m = fetch_json(MANIFEST)
+    v = next((x for x in m["versions"] if x["id"] == version), None)
+    if v is None:
+        sys.exit(f"UNKNOWN VERSION: {version!r} is not in Mojang's version list "
+                 f"(latest release {m['latest']['release']}, snapshot {m['latest']['snapshot']}). "
+                 "Use the exact id, e.g. 26.3, 1.21.11, 1.20.4, 26.4-rc-1.")
+    d = fetch_json(v["url"])
+    server = d.get("downloads", {}).get("server")
+    if not server:
+        sys.exit(f"NO SERVER JAR: Mojang publishes no server.jar for {version}.")
+    return {"id": version, "server": server,
+            "java": d.get("javaVersion", {}).get("majorVersion", 8),
+            "released": d.get("releaseTime", "")[:10]}
+
+
+def java_major(java):
+    try:
+        p = subprocess.run([java, "-version"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    m = re.search(r'version "(\d+)(?:\.(\d+))?', p.stderr + p.stdout)
+    if not m:
+        return None
+    major = int(m.group(1))
+    return int(m.group(2) or 0) if major == 1 else major   # "1.8.0_x" -> 8
+
+
+def find_java(explicit):
+    if explicit:
+        return explicit
+    home = os.environ.get("JAVA_HOME")
+    if home:
+        for name in ("java", "java.exe"):
+            p = Path(home) / "bin" / name
+            if p.exists():
+                return str(p)
+    return shutil.which("java")
+
+
+def download(url, dest, sha1):
+    h = hashlib.sha1()
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120) as r, \
+            open(dest, "wb") as f:
+        while chunk := r.read(1 << 20):
+            h.update(chunk)
+            f.write(chunk)
+    if h.hexdigest() != sha1:
+        sys.exit("DOWNLOAD FAILED: checksum mismatch on server.jar; try again.")
+
+
+def data_index(jar):
+    """IDs of the vanilla data files (loot tables, enchantments, tags, worldgen...)."""
+    z = zipfile.ZipFile(jar)
+    names = z.namelist()
+    if "META-INF/versions.list" in names:          # 1.18+ bundler jar: data is in the inner jar
+        line = z.read("META-INF/versions.list").decode().split("\n")[0]
+        inner = "META-INF/versions/" + line.split("\t")[2]
+        z = zipfile.ZipFile(io.BytesIO(z.read(inner)))
+        names = z.namelist()
+    index = {}
+    for n in names:
+        if not n.startswith("data/") or n.endswith("/"):
+            continue
+        parts = n.split("/")
+        ns, rest = parts[1], parts[2:]
+        if len(rest) < 2:
+            continue
+        depth = 2 if rest[0] in ("tags", "worldgen") and len(rest) > 2 else 1
+        if rest[0] == "tags" and len(rest) > 3 and rest[1] == "worldgen":
+            depth = 3
+        category = "/".join(rest[:depth])
+        ident = "/".join(rest[depth:]).rsplit(".", 1)[0]
+        index.setdefault(category, []).append(f"{ns}:{ident}")
+    for v in index.values():
+        v.sort()
+    return index
+
+
+def cmd_generate(version, jar=None, java=None, yes=False):
+    out = report_dir(version)
+    if (out / "meta.json").exists():
+        print(f"CACHED: reports for {version} already exist in {out}")
+        return
+    info = version_info(version)
+    java = find_java(java)
+    have = java_major(java) if java else None
+    need = info["java"]
+    size_mb = round(info["server"]["size"] / 1e6)
+    if not yes:
+        print(f"PLAN for {version} (released {info['released']}):")
+        print(f"  needs Java {need}; found: {f'Java {have} at {java}' if have else 'no java'}")
+        print("  " + (f"use the jar at {jar}" if jar else
+                      f"download server.jar from Mojang ({size_mb} MB, deleted afterwards)"))
+        print(f"  reports go to {out}")
+        print("Re-run with --yes once the user agrees.")
+        return
+    if have is None:
+        sys.exit(f"NO JAVA: Java {need} is required for {version}. Ask the user to install "
+                 f"Java {need} (e.g. Eclipse Temurin from adoptium.net), or pass --java PATH.")
+    if have < need:
+        sys.exit(f"JAVA TOO OLD: {version} needs Java {need}; found Java {have} at {java}. "
+                 f"Install Java {need} or pass --java PATH to one.")
+    with tempfile.TemporaryDirectory(prefix="mcdatagen-") as tmp:
+        tmp = Path(tmp)
+        if jar:
+            server = Path(jar).resolve()
+        else:
+            server = tmp / "server.jar"
+            print(f"downloading server.jar ({size_mb} MB)...", file=sys.stderr)
+            download(info["server"]["url"], server, info["server"]["sha1"])
+        bundler = "META-INF/versions.list" in zipfile.ZipFile(server).namelist()
+        args = ([java, "-DbundlerMainClass=net.minecraft.data.Main", "-jar", str(server)]
+                if bundler else [java, "-cp", str(server), "net.minecraft.data.Main"])
+        print("running the data generator...", file=sys.stderr)
+        p = subprocess.run(args + ["--reports"], cwd=tmp, capture_output=True, text=True)
+        reports = tmp / "generated" / "reports"
+        if p.returncode != 0 or not reports.is_dir():
+            tail = "\n".join((p.stdout + p.stderr).strip().splitlines()[-15:])
+            hint = f" It may need exactly Java {need} (found {have})." if have != need else ""
+            sys.exit(f"GENERATOR FAILED (exit {p.returncode}).{hint}\n{tail}")
+        out.mkdir(parents=True, exist_ok=True)
+        for name in KEEP_REPORTS:
+            if (reports / name).exists():
+                shutil.copy2(reports / name, out / name)
+        comp = reports / "minecraft" / "components" / "item"
+        if comp.is_dir():
+            merged = {f"minecraft:{f.stem}": json.loads(f.read_text(encoding="utf-8"))
+                      for f in sorted(comp.glob("*.json"))}
+            (out / "item_components.json").write_text(json.dumps(merged), encoding="utf-8")
+        (out / "data_index.json").write_text(json.dumps(data_index(server)), encoding="utf-8")
+        meta = {"version": version, "released": info["released"], "java": have,
+                "generated": date.today().isoformat(), "bundler_jar": bundler,
+                "files": sorted(f.name for f in out.iterdir())}
+        (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    print(f"OK: reports for {version} saved to {out}")
+    print("  " + ", ".join(meta["files"]))
+
+
+# --- loading reports -------------------------------------------------------------
+
+class Reports:
+    def __init__(self, version):
+        self.version = version
+        self.dir = report_dir(version)
+        if not (self.dir / "meta.json").exists():
+            sys.exit(f"NO REPORTS for {version}: run `mcdatagen.py generate {version}` first "
+                     "(ask the user before it downloads anything).")
+        self._cache = {}
+
+    def load(self, name):
+        if name not in self._cache:
+            p = self.dir / name
+            self._cache[name] = json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+        return self._cache[name]
+
+    @property
+    def partial(self):
+        """1.13 has no registries.json (it starts in 1.14): only blocks, items, commands."""
+        return self.load("registries.json") is None
+
+    def registries(self):
+        r = self.load("registries.json")
+        if r is None:
+            return {"minecraft:item": set(self.load("items.json") or {}),
+                    "minecraft:block": set(self.blocks())}
+        return {k: set(v.get("entries", {})) for k, v in r.items()}
+
+    def blocks(self):
+        return self.load("blocks.json") or {}
+
+    def data(self):
+        return self.load("data_index.json") or {}
+
+    def where(self, ident):
+        ident = norm(ident)
+        hits = [f"registry {k}" for k, v in self.registries().items() if ident in v]
+        if ident in self.blocks():
+            hits.append("blocks.json")
+        hits += [f"data {k}" for k, v in self.data().items()
+                 if not k.startswith("tags/") and ident in v]
+        return hits
+
+    def tag_exists(self, ident):
+        ident = norm(ident)
+        return any(ident in v for k, v in self.data().items() if k.startswith("tags/"))
+
+
+def norm(ident):
+    ident = ident.strip().lstrip("#")
+    return ident if ":" in ident else "minecraft:" + ident
+
+
+# --- check -------------------------------------------------------------------------
+
+NS_ID = re.compile(r"(#?)minecraft:([a-z0-9_./-]+)")
+# command -> (index of the ID token after the command name, kind)
+COMMAND_IDS = {
+    "summon": [(0, "entity")],
+    "give": [(1, "item")],
+    "setblock": [(3, "block")],
+    "fill": [(6, "block")],
+    "particle": [(0, "particle")],
+    "playsound": [(0, "sound")],
+    "enchant": [(1, "enchantment")],
+}
+
+
+def tokens(cmd):
+    """Split a command on spaces, keeping [..], {..} and quoted text together."""
+    out, cur, depth, quote = [], "", 0, None
+    for ch in cmd:
+        if quote:
+            cur += ch
+            if ch == quote:
+                quote = None
+        elif ch in "\"'":
+            quote, cur = ch, cur + ch
+        elif ch in "[{(":
+            depth, cur = depth + 1, cur + ch
+        elif ch in "]})":
+            depth, cur = max(depth - 1, 0), cur + ch
+        elif ch == " " and depth == 0:
+            if cur:
+                out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    if cur:
+        out.append(cur)
+    return out
+
+
+def bare_id(tok):
+    """'minecraft:stone[facing=up]{..}' / 'diamond_sword[...]' -> 'minecraft:stone'."""
+    m = re.match(r"#?[a-z0-9_.-]+(?::[a-z0-9_./-]+)?", tok)
+    return m.group(0) if m else None
+
+
+def command_checks(line):
+    """Yield (kind, id) for IDs in known command argument positions."""
+    if line.startswith("$") or "$(" in line:
+        return
+    segment = line.split(" run ")[-1].strip().lstrip("/")
+    t = tokens(segment)
+    if not t:
+        return
+    name, args = t[0], t[1:]
+    if name == "effect" and len(args) >= 3 and args[0] == "give":
+        yield "effect", bare_id(args[2])
+    for idx, kind in COMMAND_IDS.get(name, []):
+        if len(args) > idx:
+            ident = bare_id(args[idx])
+            if ident and not ident.startswith("#"):
+                yield kind, ident
+
+
+def selector_types(line):
+    for m in re.finditer(r"@[aenprs]\[", line):
+        i, depth, j = m.end(), 1, m.end()
+        while j < len(line) and depth:
+            depth += {"[": 1, "]": -1}.get(line[j], 0)
+            j += 1
+        for arg in re.split(r",(?![^\[{]*[\]}])", line[i:j - 1]):
+            k, _, v = arg.partition("=")
+            if k.strip() == "type":
+                yield v.strip().lstrip("!")
+
+
+KIND_REGISTRY = {"entity": "minecraft:entity_type", "item": "minecraft:item",
+                 "block": "minecraft:block", "particle": "minecraft:particle_type",
+                 "sound": "minecraft:sound_event", "effect": "minecraft:mob_effect"}
+
+
+def cmd_check(version, pack):
+    rep = Reports(version)
+    regs = rep.registries()
+    data = rep.data()
+    everything = set().union(*regs.values()) | set(rep.blocks())
+    for k, v in data.items():
+        if not k.startswith("tags/"):
+            everything |= set(v)
+    problems = []
+    if rep.partial:
+        print(f"NOTE: {version} reports have no registries.json (it starts in 1.14), so only "
+              "item and block IDs in commands are checked; entity types, effects, selectors and "
+              "JSON IDs can't be.\n")
+    pack = Path(pack)
+    files = [p for p in pack.rglob("*") if p.suffix in (".mcfunction", ".json") and p.is_file()]
+    for f in files:
+        rel = f.relative_to(pack)
+        for n, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            s = line.strip()
+            if not s or s.startswith("#") and f.suffix == ".mcfunction":
+                continue
+            found = []
+            for hash_, path in ([] if rep.partial else NS_ID.findall(s)):
+                ident = "minecraft:" + path.rstrip("./")
+                if hash_:
+                    if not rep.tag_exists(ident):
+                        found.append((ident, "#tag", f"no vanilla tag #{ident} in {version}"))
+                elif ident not in everything:
+                    found.append((ident, "id", f"not in any {version} registry, block list or "
+                                               "vanilla data"))
+            if f.suffix == ".mcfunction":
+                for t in ([] if rep.partial else selector_types(s)):
+                    if "$(" in t:
+                        continue
+                    if t.startswith("#"):
+                        if not rep.tag_exists(t):
+                            found.append((norm(t), "#tag", f"no vanilla entity-type tag {t}"))
+                    elif norm(t) not in regs.get("minecraft:entity_type", set()):
+                        found.append((norm(t), "type=", f"not a {version} entity type"))
+                for kind, ident in command_checks(s):
+                    if not ident or rep.partial and kind not in ("item", "block"):
+                        continue
+                    if kind == "enchantment":    # data-driven from 1.21, a registry before
+                        ok = (norm(ident) in data.get("enchantment", [])
+                              or norm(ident) in regs.get("minecraft:enchantment", set()))
+                    else:
+                        ok = norm(ident) in regs.get(KIND_REGISTRY[kind], set())
+                    if not ok:
+                        found.append((norm(ident), kind, f"not a {version} {kind}"))
+            seen = set()
+            # specific checks (type=, command arguments) come last; report each ID once,
+            # preferring the specific explanation
+            for ident, kind, why in reversed(found):
+                if ident in seen:
+                    continue
+                seen.add(ident)
+                if ident.split(":", 1)[0] == "minecraft":   # other namespaces are the pack's own
+                    problems.append(f"{rel}:{n}: {ident} ({kind}) — {why}\n    {s[:160]}")
+    print(f"Checked {len(files)} files in {pack} against {version} reports.")
+    if not problems:
+        print("No unknown minecraft: IDs found. (This checks IDs only, not syntax or logic;"
+              " still smoke-test in game.)")
+        return
+    print(f"{len(problems)} possible problems — each ID is absent from {version}'s own lists, "
+          "so it was likely renamed, split or removed (or is a resource-pack/custom ID, "
+          "which this can't see):\n")
+    print("\n".join(problems))
+
+
+# --- lookups ------------------------------------------------------------------------
+
+def cmd_lookup(version, ident):
+    rep = Reports(version)
+    hits = rep.where(ident)
+    tag = rep.tag_exists(ident)
+    i = norm(ident)
+    if not hits and not tag:
+        print(f"{i}: NOT FOUND in {version} (registries, blocks, vanilla data, tags).")
+        close = sorted({x for v in rep.registries().values() for x in v
+                        if i.split(":")[1] in x})[:20]
+        if close:
+            print("Similar IDs: " + ", ".join(close))
+        return
+    for h in hits:
+        print(f"{i}: {h}")
+    if tag:
+        print(f"#{i}: vanilla tag ({', '.join(k for k, v in rep.data().items() if k.startswith('tags/') and i in v)})")
+    b = rep.blocks().get(i)
+    if b and b.get("properties"):
+        print("block states: " + "; ".join(f"{k}={'|'.join(v)}" for k, v in b["properties"].items()))
+    comp = (rep.load("item_components.json") or {}).get(i)
+    if comp:
+        print("default item components: " + json.dumps(comp)[:1500])
+
+
+def cmd_registry(version, name=None, flt=None):
+    rep = Reports(version)
+    regs = rep.registries()
+    if not name:
+        print(f"{len(regs)} registries in {version} (static; data-driven ones like enchantment "
+              "are under `data` in lookup results):")
+        for k in sorted(regs):
+            print(f"  {k}  ({len(regs[k])})")
+        return
+    entries = regs.get(norm(name))
+    if entries is None:
+        data = rep.data().get(name.replace("minecraft:", ""))
+        if data is None:
+            sys.exit(f"no registry {name!r}; run `registry {version}` for the list")
+        entries = set(data)
+    rows = sorted(e for e in entries if not flt or flt in e)
+    print("\n".join(rows))
+    print(f"({len(rows)} entries)")
+
+
+def cmd_block(version, block):
+    rep = Reports(version)
+    b = rep.blocks().get(norm(block))
+    if b is None:
+        sys.exit(f"{norm(block)} is not a block in {version}")
+    for k, v in (b.get("properties") or {}).items():
+        print(f"{k}: {', '.join(v)}")
+    default = next((s.get("properties") for s in b.get("states", []) if s.get("default")), None)
+    print(f"default: {default or '(no properties)'}")
+
+
+def cmd_command(version, name, depth=6):
+    tree = Reports(version).load("commands.json")
+    if not tree:
+        sys.exit("no commands.json in these reports")
+    node = tree["children"].get(name.lstrip("/"))
+    if node is None:
+        sys.exit(f"no command /{name} in {version}")
+    lines = []
+
+    def label(n, key):
+        if n["type"] == "literal":
+            return key
+        p = n.get("parser", "?").replace("minecraft:", "").replace("brigadier:", "")
+        return f"<{key}:{p}>"
+
+    def walk(n, parts, d):
+        if len(lines) > 300:
+            return
+        if n.get("executable"):
+            lines.append(" ".join(parts))
+        if "redirect" in n:
+            lines.append(" ".join(parts) + f"  -> continues as /{' '.join(n['redirect'])} ...")
+        if d >= depth:
+            if n.get("children"):
+                lines.append(" ".join(parts) + " ...")
+            return
+        for k, c in n.get("children", {}).items():
+            walk(c, parts + [label(c, k)], d + 1)
+
+    walk(node, [name.lstrip("/")], 0)
+    print("\n".join(dict.fromkeys(lines)))
+
+
+def cmd_folders(version):
+    d = Reports(version).load("datapack.json")
+    if not d:
+        sys.exit(f"no datapack.json for {version} (only recent versions produce it); use the "
+                 "reference file's folder table instead")
+    print("Folders under data/<namespace>/ for " + version + ". 'experimental' = Mojang's "
+          "stable:false, the folders the wiki marks with *\n(they need a world rejoin or "
+          "restart, not /reload; see reference part 12).\n")
+    print(f"  {'folder':40} {'status':13} tags")
+    for group in ("registries", "others"):
+        for k, v in sorted(d.get(group, {}).items()):
+            if group == "registries" and not v.get("elements"):
+                continue
+            folder = k.replace("minecraft:", "")
+            flag = "stable" if v.get("stable", True) else "experimental"
+            print(f"  {folder:40} {flag:13} {'yes' if v.get('tags') else 'no'}")
+
+
+def cmd_list():
+    root = data_dir() / "reports"
+    vs = sorted(p.name for p in root.iterdir() if (p / "meta.json").exists()) if root.is_dir() else []
+    print("cached report versions: " + (", ".join(vs) if vs else "(none)"))
+
+
+def main(argv):
+    args = [a for a in argv[1:] if not a.startswith("--")]
+    opts = {}
+    it = iter(argv[1:])
+    for a in it:
+        if a in ("--jar", "--java"):
+            opts[a[2:]] = next(it, None)
+        elif a == "--yes":
+            opts["yes"] = True
+    args = [a for a in args if a not in (opts.get("jar"), opts.get("java"))]
+    if not args:
+        sys.exit(__doc__)
+    cmd, rest = args[0], args[1:]
+    try:
+        if cmd == "list":
+            cmd_list()
+        elif cmd == "generate" and rest:
+            cmd_generate(rest[0], opts.get("jar"), opts.get("java"), opts.get("yes", False))
+        elif cmd == "check" and len(rest) == 2:
+            cmd_check(*rest)
+        elif cmd == "lookup" and len(rest) == 2:
+            cmd_lookup(*rest)
+        elif cmd == "registry" and rest:
+            cmd_registry(*rest[:3])
+        elif cmd == "block" and len(rest) == 2:
+            cmd_block(*rest)
+        elif cmd == "command" and len(rest) >= 2:
+            cmd_command(rest[0], rest[1], int(rest[2]) if len(rest) > 2 else 6)
+        elif cmd == "folders" and rest:
+            cmd_folders(rest[0])
+        else:
+            sys.exit(__doc__)
+    except urllib.error.URLError as e:
+        sys.exit(f"NETWORK ERROR: {e.reason}. Generating needs internet once per version; "
+                 "lookups on cached reports work offline.")
+
+
+if __name__ == "__main__":
+    main(sys.argv)

@@ -22,25 +22,52 @@ beginner who wants a datapack generated from one vague sentence. Match that:
 work from what they already have, be precise about versions and syntax, and
 surface the real constraints instead of guessing past them.
 
+## Before anything else: the offline-data check
+
+At the start of every session that uses this skill, run
+`python scripts/wikizim.py status` (the script is in this skill's folder; use `python3`
+where `python` isn't Python 3). It reports what's installed in `~/minecraft-mapmaking-data/`
+and what to offer. It also limits the check for a newer offline wiki to once per calendar
+day by itself, so don't add checks of your own.
+
+- **It lists offers:** ask the user about all of them in one message (mention that the
+  snapshot is about 2 GB) and run the commands only on a yes. On a no, run the `decline`
+  or `skip-update` command it names, so they aren't asked again.
+- **It says the user declined:** don't mention the offline wiki unless they bring it up.
+- **No Python 3.11+** (neither `python` nor `python3` works, or `status` says TOO OLD):
+  tell the user the offline wiki needs Python 3.11+ (python.org). If they don't want it,
+  record that by writing `{"offline_wiki": {"declined": "<YYYY-MM-DD>"}}` to
+  `~/minecraft-mapmaking-data/state.json` (create the folder if needed). Without Python,
+  read that file yourself: a `declined` date there means don't offer.
+
+Then the task. If the skill was invoked without one, or the request doesn't say what to do,
+ask what they want to do before reading anything. Once the task is known, read only the
+project files it involves.
+
 ## Core principle: ground truth comes from the project, then the live wiki — not from memory
 
 Minecraft's datapack and resource-pack formats change often (folder renames,
 `pack_format` bumps, NBT→data-components, worldgen rewrites), so your training
 knowledge is likely stale. In priority order:
 
-1. **Read the user's actual project first.** If they have an existing pack, its
-   `pack.mcmeta`, folder layout, and existing files are authoritative for the
-   target version, namespace conventions, and structure. Scan them before
-   reaching for any lookup — never invent structure a project already defines.
+1. **Read the user's actual project, once you know the task.** If they have an
+   existing pack, its `pack.mcmeta`, folder layout, and existing files are
+   authoritative for the target version, namespace conventions, and structure.
+   Read the parts the task involves before reaching for any lookup — never
+   invent structure a project already defines.
 2. **Use the bundled reference** `references/wiki-reference.txt` — a curated map
    of Minecraft Wiki pages (with the exact section to read for each) plus
    verified static tables (`pack_format`, current folder structure, `/reload`
    vs. restart behavior). Read it whenever you need to look something up; it
    tells you *which* wiki page and section answers a given question.
-3. **Fetch the live wiki** via the `minecraft-wiki` MCP tools (and your
-   harness's web-fetch tool — `WebFetch` in Claude Code — for template-heavy
-   content, see below) when you need detail the reference only points at.
-   Prefer this over answering datapack/format questions from memory.
+3. **Fetch the wiki** when you need detail the reference only points at:
+   the **offline snapshot first** when one is installed and covers the target
+   version (see "Offline wiki snapshot"), otherwise the live wiki via the
+   `minecraft-wiki` MCP tools (and your harness's web-fetch tool — `WebFetch`
+   in Claude Code — for template-heavy content, see below). Prefer either over
+   answering datapack/format questions from memory.
+4. **Check IDs against the game's own lists** (see "Verifying IDs with the data
+   generator") before calling a pack done.
 
 ## Using the minecraft-wiki MCP (and when a web fetch is required instead)
 
@@ -72,6 +99,60 @@ rather than returning it verbatim, so for a large/critical table, spot-check
 than trusting one big fetch blind.
 Part 1 of the reference file has the full detail.
 
+## Target version
+
+If `pack.mcmeta` names one exact version (a single `pack_format`, or a `min_format`
+equal to its `max_format`), that's the target: look it up in the reference's `pack_format`
+table. If it gives a range (`supported_formats`, or a `min_format` and `max_format` that
+differ, including an open-ended maximum like `2147483647`), **ask the mapmaker which
+version(s) the pack is meant to work in** and use their answer. With no `pack.mcmeta`, use
+the version the user named, or ask. If they name several versions, run the ID check below
+against each one and apply the snapshot's version gate to the newest.
+
+## Offline wiki snapshot (`scripts/wikizim.py`)
+
+When `status` shows a snapshot, it is the **first** source for wiki lookups: complete and
+verbatim, template-generated tables and History sections included. That holds only while
+it covers the task's version:
+
+1. Work out the target version (see "Target version" above).
+2. `status` prints "covers releases up to JE X". Target X or older, or a question about
+   history or legacy versions: use the snapshot. Target newer than X: use the live wiki for
+   anything about how things work in that version, not just its own page, because general
+   pages like `Loot table` describe the format as of the snapshot date. A page calling the
+   target "upcoming" or "planned", or an inline `[upcoming: JE x]` marker, means the same.
+3. Offline with a snapshot that's too old: use it, but tell the user which facts couldn't
+   be verified for their version. Never guess silently.
+
+The commands mirror the MCP: `page "<Title>"` (lead plus numbered sections),
+`section "<Title>" "<Section name>"` (prefer names; the numbering is the script's own),
+`full`, `suggest` (titles), `search` (full text) and `category`. Each result starts with
+`[offline snapshot DATE | page last edited DATE | rev N]`; mention the snapshot date when an
+answer rests on it. A page missing from the snapshot means it's new or renamed since, never
+that it doesn't exist: try `suggest`, then the live wiki. Part 1b of the reference has the
+details.
+
+## Verifying IDs with the data generator (`scripts/mcdatagen.py`)
+
+A wrong ID fails silently: a pack using `@e[type=potion]` loads, `/reload` succeeds, and
+the mechanic never fires (that entity was split in 1.21.5). Mojang's data generator, built
+into every server.jar since 1.13, lists exactly what a version contains. `mcdatagen.py`
+runs it once per version, caches the reports in `~/minecraft-mapmaking-data/reports/`, and
+searches them.
+
+- **Before calling a pack done** (always after a conversion), run
+  `mcdatagen.py check <version> <pack folder>` and fix or explain every flagged ID. While
+  writing, use `lookup` (does this ID exist, and where), `block` (state properties),
+  `command` (syntax tree), `registry`, and `folders` (data-pack folders and which are
+  experimental, in recent versions).
+- **No reports for that version yet:** run `generate <version>` without `--yes` first. It
+  prints what's needed: a 30–60 MB server.jar download from Mojang, deleted afterwards, and
+  a specific Java version. Ask the user, then re-run with `--yes`. If Java is missing or too
+  old, tell them which version to install; don't install it yourself.
+- **Limits:** use exact version IDs (`26.3`, `1.21.11`). 1.14+ has the full report set; 1.13
+  only items, blocks and commands; nothing earlier. It checks IDs only, not syntax, logic or
+  resource-pack IDs, so the in-game smoke test still applies. Part 1c has the details.
+
 ## pack.mcmeta, folder structure, and /reload behavior
 
 The reference file's static sections (pack_format table, current post-1.21
@@ -101,8 +182,10 @@ components), mention the live-reloadable path if the user wants fast iteration.
 requests for anything older — state it as a deliberate product boundary, not a
 technical impossibility.
 
-For understanding how any feature's format evolved, **web-fetch the concept's
-wiki page and read its "History" section** (the MCP can't render those). No
+For understanding how any feature's format evolved, read the "History" section
+of the concept's wiki page: **from the offline snapshot** when one is installed
+(old History entries don't change), otherwise **web-fetch the page** (the MCP
+can't render those). No
 feature predates its own introduction — loot tables 1.9, functions 1.12, formal
 data packs 1.13 — so don't look for history before a feature existed.
 
@@ -148,12 +231,20 @@ requested and the world save is available:
    they copy each relevant command block's text into a plain file, in order,
    with placement/logic notes.
 
+## Wiki language
+
+This skill is designed for the **English** Minecraft Wiki. If the user asks about the
+Chinese wiki, or any other language edition, tell them the skill was intended, optimized
+and designed to work best with the English wiki, not the editions in other languages.
+
 ## Portability
 
 This skill is meant to run anywhere. Anything you write, install, or shell out
 to must work identically on Windows, macOS, and Linux — no OS-specific commands
 or assumptions about a particular package manager. Everything the skill relies
-on (the minecraft-wiki MCP, a web-fetch tool, reading the user's project files)
-should
-degrade gracefully if unavailable: say what's missing and continue with what you
-have rather than failing silently.
+on (the minecraft-wiki MCP, a web-fetch tool, the offline snapshot, the data
+generator, reading the user's project files) should degrade gracefully if
+unavailable: say what's missing and continue with what you have rather than
+failing silently. The bundled scripts need Python 3.11+. With no network, the
+offline snapshot is the fallback for every wiki lookup, and cached generator
+reports still work.

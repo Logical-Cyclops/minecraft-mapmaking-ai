@@ -6,6 +6,12 @@ where in the Minecraft Wiki it's supposed to search for mapmaker-related informa
 
 It's meant to work in tandem with this MCP: https://github.com/L3-N0X/Minecraft-Wiki-MCP
 
+Two optional extras come bundled in `minecraft-mapmaking/scripts/`: an **offline copy of the
+wiki** (Kiwix's snapshot of the English Minecraft Wiki, which also has the tables and
+changelogs the MCP can't render), and an **ID checker** that runs Minecraft's own data
+generator so the agent can confirm every block, item and entity ID in your pack exists in
+your target version.
+
 ## How to install
 
 1. Ensure you have an LLM harness (such as Claude Code, Opencode, Kimi Code, etc.) with agent-skill and Model Context Protocol capability installed in your command line interface (aka terminal).
@@ -13,9 +19,13 @@ It's meant to work in tandem with this MCP: https://github.com/L3-N0X/Minecraft-
 2. Have your harness connect to this MCP:
    https://github.com/L3-N0X/Minecraft-Wiki-MCP
 
-3. Have your harness copy the `minecraft-mapmaking/` folder from this repo (it contains `SKILL.md` and `references/wiki-reference.txt`) into its skills directory.
+3. Have your harness copy the `minecraft-mapmaking/` folder from this repo (it contains `SKILL.md`, `references/` and `scripts/`) into its skills directory.
 
 4. Verify that your harness can reach the wiki MCP and that the `minecraft-mapmaking` skill is installed.
+
+5. Optional, for the offline wiki and the ID checker: have Python 3.11 or newer installed. The ID checker also needs Java to run the game's data generator; the agent tells you which version your target Minecraft version needs (e.g. Java 25 for 26.3).
+
+The first time the skill runs in a session, the agent checks for these extras and asks before downloading anything: the offline wiki is about 2 GB, plus about 25 MB for the library that reads it. If you say no, it remembers and stops asking. When you have the offline wiki, it checks for a newer one at most once a day. Everything it downloads goes into one folder, `minecraft-mapmaking-data` in your home directory; delete that folder to remove all of it.
 
 After completing those steps, you are ready to begin having your LLM agent augment your mapmaking workflow. You should find yourself fixing and shipping features meaningfully faster than what could be done by hand.
 
@@ -50,6 +60,15 @@ https://www.youtube.com/playlist?list=PLDro7Rr0m9_I
 - Read the actual project you already have and scaffold new content from it,
   rather than inventing structure from scratch.
 
+- Work from an offline copy of the wiki: complete and word for word, including the
+  `pack_format` table, folder trees and History changelogs, and usable with no internet.
+  It knows which Minecraft versions the copy covers and goes to the live wiki for
+  anything newer.
+
+- Check every ID in a pack against the game's own lists for your target version before
+  calling it done, catching renamed or split IDs (like `@e[type=potion]`, which matches
+  nothing since 1.21.5) that would otherwise fail silently in game.
+
 ## Limitations
 
 - This is a tool only meant to be used by advanced mapmakers, not by individuals with limited to no understanding of mapmaking at all. It works best at refining, extending, or updating existing work rather than making, say, an entire minigame from scratch (not that it can't, just that it isn't optimized or intended to be used for vibecoding purposes).
@@ -65,6 +84,13 @@ https://www.youtube.com/playlist?list=PLDro7Rr0m9_I
   does at once autonomously. So keep the scope limited where practical, and
   always review what it plans to do in your project before you give it the
   green light to modify or create any datapack files or logic.
+
+- The bundled scripts were written to work on Windows, macOS and Linux, but they have
+  only been tested on Linux.
+
+- The ID checker only checks that IDs exist, not command syntax or logic, and it works
+  for Minecraft 1.13 and later (1.13 itself only partly). An in-game test is still the
+  final word.
 
 ## Legacy conversion scope
 
@@ -138,6 +164,16 @@ around it. Rough guide for mapmaking work specifically:
 
 - If you are going to make a better or more comprehensive version of this skill using the skill file as a scaffold, please be sure to credit this as a resource you have used that aided you in crafting it.
 
-- Claude Code was used to write most of this README file and the skill file itself under my guidance.
+- Claude Code was used to write most of this README file, the skill file itself and the bundled scripts under my guidance.
 
 - Given that the effectiveness of this tool relies on the LLM reading the Minecraft Wiki, which is licensed under Creative Commons BY-NC-SA 3.0 and written by volunteers who are not compensated for their time or contributions, you are advised not to use this for commercial purposes.
+
+## License
+
+- `minecraft-mapmaking/references/wiki-reference.txt` adapts material from the Minecraft
+  Wiki and is licensed CC BY-NC-SA 4.0 (see `references/LICENSE`): credit it, don't use it
+  commercially, and share any version you redistribute under the same terms.
+
+- `minecraft-mapmaking/scripts/` (`wikizim.py` and `mcdatagen.py`) is licensed
+  GPL-3.0-or-later (see `scripts/LICENSE`). `wikizim.py` uses libzim, which is also
+  GPL-3.0-or-later.
