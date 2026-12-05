@@ -190,6 +190,12 @@ setblock, fill, effect give, particle, playsound and enchant). Also: lookup <ver
 block <ver> <block>, command <ver> <name>, registry <ver> [name [filter]], folders <ver>,
 list.
 
+IDs the user defines are not flagged: anything under the packs' own data/<namespace>/
+folders (even in the minecraft namespace) and structures saved by structure blocks into the
+world's generated/ folder, when the packs sit inside a world. Tags written without "#"
+(e.g. "tag": "minecraft:wool") and NBT paths into components (minecraft:profile.name) are
+recognized too.
+
 LIMITS: IDs only, not command syntax, JSON structure, NBT/component values or logic. Not
 resource-pack IDs (models, textures, custom sounds) either; those can show up as false
 positives. Some JSON "type" values in older versions were hard-coded rather than registry

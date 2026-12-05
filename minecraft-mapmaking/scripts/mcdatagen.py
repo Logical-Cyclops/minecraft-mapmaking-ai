@@ -334,6 +334,54 @@ KIND_REGISTRY = {"entity": "minecraft:entity_type", "item": "minecraft:item",
                  "sound": "minecraft:sound_event", "effect": "minecraft:mob_effect"}
 
 
+def own_ids(pack):
+    """IDs the user's own content defines, so they aren't flagged as missing.
+
+    Every file under a data/<namespace>/ folder in the pack folder (a single pack or a
+    folder of packs), recorded under each of its trailing paths, plus structures saved
+    in the world's generated/ folder (structure blocks write there) when the packs sit
+    inside a world. Over-accepting here only risks missing a typo in the user's own IDs;
+    vanilla IDs are still checked against the reports.
+    """
+    ids = set()
+    roots = [pack]
+    world = next((d for d in [pack, *pack.parents][:4] if (d / "level.dat").exists()), None)
+    if world is not None and (world / "generated").is_dir():
+        roots.append(world / "generated")
+    for root in roots:
+        for f in root.rglob("*"):
+            if not f.is_file():
+                continue
+            parts = f.relative_to(root).with_suffix("").parts
+            if root.name == "generated":           # generated/<ns>/structure(s)/<path>.nbt
+                if len(parts) >= 3:
+                    ids.add(f"{parts[0]}:{'/'.join(parts[2:])}")
+                continue
+            if "data" not in parts:
+                continue
+            i = parts.index("data")
+            ns, rest = parts[i + 1:i + 2], parts[i + 2:]
+            if not ns or len(rest) < 2:
+                continue
+            for j in range(1, len(rest)):
+                ids.add(f"{ns[0]}:{'/'.join(rest[j:])}")
+    return ids
+
+
+def known_id(ident, everything, rep, components, own):
+    """True if ident exists: directly, as a vanilla or pack-defined tag referenced
+    without '#', as the user's own content, or as a data component followed by an NBT
+    path (minecraft:profile.name)."""
+    if ident in everything or ident in own or rep.tag_exists(ident):
+        return True
+    base = ident
+    while "." in base.split(":", 1)[1]:
+        base = base.rsplit(".", 1)[0]
+        if base in components:
+            return True
+    return False
+
+
 def cmd_check(version, pack):
     rep = Reports(version)
     regs = rep.registries()
@@ -347,7 +395,9 @@ def cmd_check(version, pack):
         print(f"NOTE: {version} reports have no registries.json (it starts in 1.14), so only "
               "item and block IDs in commands are checked; entity types, effects, selectors and "
               "JSON IDs can't be.\n")
-    pack = Path(pack)
+    pack = Path(pack).resolve()
+    own = own_ids(pack)
+    components = regs.get("minecraft:data_component_type", set())
     files = [p for p in pack.rglob("*") if p.suffix in (".mcfunction", ".json") and p.is_file()]
     for f in files:
         rel = f.relative_to(pack)
@@ -359,9 +409,9 @@ def cmd_check(version, pack):
             for hash_, path in ([] if rep.partial else NS_ID.findall(s)):
                 ident = "minecraft:" + path.rstrip("./")
                 if hash_:
-                    if not rep.tag_exists(ident):
-                        found.append((ident, "#tag", f"no vanilla tag #{ident} in {version}"))
-                elif ident not in everything:
+                    if not rep.tag_exists(ident) and ident not in own:
+                        found.append((ident, "#tag", f"no tag #{ident} in {version} or in the packs"))
+                elif not known_id(ident, everything, rep, components, own):
                     found.append((ident, "id", f"not in any {version} registry, block list or "
                                                "vanilla data"))
             if f.suffix == ".mcfunction":
@@ -369,7 +419,7 @@ def cmd_check(version, pack):
                     if "$(" in t:
                         continue
                     if t.startswith("#"):
-                        if not rep.tag_exists(t):
+                        if not rep.tag_exists(t) and norm(t) not in own:
                             found.append((norm(t), "#tag", f"no vanilla entity-type tag {t}"))
                     elif norm(t) not in regs.get("minecraft:entity_type", set()):
                         found.append((norm(t), "type=", f"not a {version} entity type"))
@@ -397,9 +447,9 @@ def cmd_check(version, pack):
         print("No unknown minecraft: IDs found. (This checks IDs only, not syntax or logic;"
               " still smoke-test in game.)")
         return
-    print(f"{len(problems)} possible problems — each ID is absent from {version}'s own lists, "
-          "so it was likely renamed, split or removed (or is a resource-pack/custom ID, "
-          "which this can't see):\n")
+    print(f"{len(problems)} possible problems — each ID is absent from {version}'s own lists "
+          "and from the packs' own files, so it was likely renamed, split or removed (or is a "
+          "resource-pack ID, which this can't see):\n")
     print("\n".join(problems))
 
 
