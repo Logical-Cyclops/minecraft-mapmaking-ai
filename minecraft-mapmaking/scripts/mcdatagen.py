@@ -11,7 +11,8 @@ Reports are cached in <data dir>/reports/<version>/, where the data dir is
 variable). The server.jar is downloaded to a temporary folder and deleted afterwards.
 
 Usage:
-  mcdatagen.py list                          versions with cached reports
+  mcdatagen.py list                          versions with cached reports, and each one's
+                                             data/resource pack_format (from the jar)
   mcdatagen.py generate VERSION [--jar PATH] [--java PATH] [--yes]
                                              make the reports (asks nothing itself:
                                              without --yes it only says what it would
@@ -139,6 +140,33 @@ def data_index(jar):
     return index
 
 
+def pack_formats(jar):
+    """The pack_format numbers Mojang wrote into the jar's version.json.
+
+    Three layouts so far (checked against real jars): 1.14-1.16.5 a single number
+    (data and resource were equal then); 1.17-1.21.8 {"resource", "data"};
+    1.21.9+ {"resource_major", "resource_minor", "data_major", "data_minor"}.
+    1.13 has no version.json. Any other layout is reported as unknown, never guessed.
+    """
+    z = zipfile.ZipFile(jar)
+    if "version.json" not in z.namelist():
+        return {"data": None, "resource": None,
+                "note": "no version.json in this jar (1.13); use the reference's tables"}
+    pv = json.loads(z.read("version.json")).get("pack_version")
+    if isinstance(pv, int) and not isinstance(pv, bool):
+        return {"data": str(pv), "resource": str(pv)}
+    if isinstance(pv, dict):
+        if all(isinstance(pv.get(k), int) for k in ("data", "resource")):
+            return {"data": str(pv["data"]), "resource": str(pv["resource"])}
+        parts = ("data_major", "data_minor", "resource_major", "resource_minor")
+        if all(isinstance(pv.get(k), int) for k in parts):
+            return {"data": f"{pv['data_major']}.{pv['data_minor']}",
+                    "resource": f"{pv['resource_major']}.{pv['resource_minor']}"}
+    return {"data": None, "resource": None,
+            "note": "unrecognized pack_version layout in version.json (Mojang may have "
+                    "changed it); use the reference's tables or the wiki"}
+
+
 def cmd_generate(version, jar=None, java=None, yes=False):
     out = report_dir(version)
     if (out / "meta.json").exists():
@@ -193,10 +221,21 @@ def cmd_generate(version, jar=None, java=None, yes=False):
         (out / "data_index.json").write_text(json.dumps(data_index(server)), encoding="utf-8")
         meta = {"version": version, "released": info["released"], "java": have,
                 "generated": date.today().isoformat(), "bundler_jar": bundler,
+                "pack_format": pack_formats(server),
                 "files": sorted(f.name for f in out.iterdir())}
         (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     print(f"OK: reports for {version} saved to {out}")
     print("  " + ", ".join(meta["files"]))
+    print("  " + format_summary(meta))
+
+
+def format_summary(meta):
+    pf = meta.get("pack_format")
+    if pf is None:
+        return "pack_format: not recorded (reports made before this was added)"
+    if pf.get("data") is None:
+        return "pack_format: unknown (" + pf.get("note", "") + ")"
+    return f"pack_format: data {pf['data']}, resource {pf['resource']}"
 
 
 # --- loading reports -------------------------------------------------------------
@@ -221,12 +260,25 @@ class Reports:
         """1.13 has no registries.json (it starts in 1.14): only blocks, items, commands."""
         return self.load("registries.json") is None
 
+    def incomplete(self, why):
+        sys.exit(f"REPORTS INCOMPLETE for {self.version}: {why} Mojang may have changed the "
+                 "report format, so this script may need updating. IDs were NOT checked: "
+                 "verify them against the wiki instead.")
+
     def registries(self):
         r = self.load("registries.json")
         if r is None:
+            # Only 1.13 legitimately lacks registries.json, and its generator writes
+            # items.json instead. Neither file means the format changed: fail loudly
+            # rather than silently checking only items and blocks.
+            if self.load("items.json") is None:
+                self.incomplete("there is no registries.json (1.14+) or items.json (1.13).")
             return {"minecraft:item": set(self.load("items.json") or {}),
                     "minecraft:block": set(self.blocks())}
-        return {k: set(v.get("entries", {})) for k, v in r.items()}
+        regs = {k: set(v.get("entries", {})) for k, v in r.items()}
+        if not any(regs.values()):
+            self.incomplete("registries.json has no readable entries.")
+        return regs
 
     def blocks(self):
         return self.load("blocks.json") or {}
@@ -518,12 +570,17 @@ def cmd_command(version, name, depth=6):
     if node is None:
         sys.exit(f"no command /{name} in {version}")
     lines = []
+    unknown = []
 
     def label(n, key):
         if n["type"] == "literal":
             return key
-        p = n.get("parser", "?").replace("minecraft:", "").replace("brigadier:", "")
-        return f"<{key}:{p}>"
+        # Up to 26.3: "parser": "minecraft:entity". From 26.4: "argument": {"type": ...}.
+        p = n.get("parser") or (n.get("argument") or {}).get("type")
+        if not isinstance(p, str):
+            unknown.append(key)
+            p = "?"
+        return f"<{key}:{p.replace('minecraft:', '').replace('brigadier:', '')}>"
 
     def walk(n, parts, d):
         if len(lines) > 300:
@@ -541,6 +598,10 @@ def cmd_command(version, name, depth=6):
 
     walk(node, [name.lstrip("/")], 0)
     print("\n".join(dict.fromkeys(lines)))
+    if unknown:
+        print(f"\nWARNING: the argument type of {len(set(unknown))} argument(s) couldn't be read "
+              "(shown as '?'). Mojang may have changed the commands.json format; check the "
+              "command's wiki page for those arguments.")
 
 
 def cmd_folders(version):
@@ -552,19 +613,30 @@ def cmd_folders(version):
           "stable:false, the folders the wiki marks with *\n(they need a world rejoin or "
           "restart, not /reload; see reference part 12).\n")
     print(f"  {'folder':40} {'status':13} tags")
+    unknown = False
     for group in ("registries", "others"):
         for k, v in sorted(d.get(group, {}).items()):
             if group == "registries" and not v.get("elements"):
                 continue
             folder = k.replace("minecraft:", "")
-            flag = "stable" if v.get("stable", True) else "experimental"
+            if "stable" not in v:                  # don't guess: a wrong "stable" means a
+                flag, unknown = "unknown", True    # useless /reload instead of a rejoin
+            else:
+                flag = "stable" if v["stable"] else "experimental"
             print(f"  {folder:40} {flag:13} {'yes' if v.get('tags') else 'no'}")
+    if unknown:
+        print("\n'unknown' = this version's datapack.json doesn't say (Mojang may have changed "
+              "its format).\nUse the reference's folder table (part 11) or the wiki; if still "
+              "unsure, tell the user to\nrejoin or restart rather than rely on /reload.")
 
 
 def cmd_list():
     root = data_dir() / "reports"
     vs = sorted(p.name for p in root.iterdir() if (p / "meta.json").exists()) if root.is_dir() else []
-    print("cached report versions: " + (", ".join(vs) if vs else "(none)"))
+    print("cached report versions:" + ("" if vs else " (none)"))
+    for v in vs:
+        meta = json.loads((root / v / "meta.json").read_text(encoding="utf-8"))
+        print(f"  {v:12} {format_summary(meta)}")
 
 
 def main(argv):

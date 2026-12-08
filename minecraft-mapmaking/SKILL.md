@@ -57,9 +57,10 @@ knowledge is likely stale. In priority order:
    invent structure a project already defines.
 2. **Use the bundled reference** `references/wiki-reference.txt` — a curated map
    of Minecraft Wiki pages (with the exact section to read for each) plus
-   verified static tables (`pack_format`, current folder structure, `/reload`
-   vs. restart behavior). Read it whenever you need to look something up; it
-   tells you *which* wiki page and section answers a given question.
+   verified static tables (`pack_format` for data and resource packs, current
+   folder structure, `/reload` vs. restart behavior). Read it whenever you need
+   to look something up; it tells you *which* wiki page and section answers a
+   given question.
 3. **Fetch the wiki** when you need detail the reference only points at:
    the **offline snapshot first** when one is installed and covers the target
    version (see "Offline wiki snapshot"), otherwise the live wiki via the
@@ -103,8 +104,9 @@ Part 1 of the reference file has the full detail.
 
 If `pack.mcmeta` names one exact version (a single `pack_format`, or a `min_format`
 equal to its `max_format`), that's the target: look it up in the reference's `pack_format`
-table. If it gives a range (`supported_formats`, or a `min_format` and `max_format` that
-differ, including an open-ended maximum like `2147483647`), **ask the mapmaker which
+table for that pack type (data packs and resource packs have separate numbers). If it
+gives a range (`supported_formats`, or a `min_format` and `max_format` that differ,
+including an open-ended maximum like `2147483647`), **ask the mapmaker which
 version(s) the pack is meant to work in** and use their answer. With no `pack.mcmeta`, use
 the version the user named, or ask. If they name several versions, run the ID check below
 against each one and apply the snapshot's version gate to the newest.
@@ -152,10 +154,15 @@ searches them.
 - **Limits:** use exact version IDs (`26.3`, `1.21.11`). 1.14+ has the full report set; 1.13
   only items, blocks and commands; nothing earlier. It checks IDs only, not syntax, logic or
   resource-pack IDs, so the in-game smoke test still applies. Part 1c has the details.
+- **If the script says the reports are incomplete** (`REPORTS INCOMPLETE`), shows
+  `unknown` or `?`, or prints a `WARNING` that something couldn't be read, Mojang may have
+  changed the report format. Tell the user that part of the check couldn't run and verify
+  those IDs, folders or arguments against the wiki instead. Never report an ID check as
+  passed when it didn't run.
 
 ## pack.mcmeta, folder structure, and /reload behavior
 
-The reference file's static sections (pack_format table, current post-1.21
+The reference file's static sections (pack_format tables, current post-1.21
 **singular** folder names, `/reload`-vs-restart) are a point-in-time snapshot.
 Two rules:
 
@@ -167,6 +174,11 @@ Two rules:
   signal to re-verify live via web fetch (`Pack_format`, `Data_pack`,
   `Tutorial:Creating_a_data_pack`, `Commands/reload`) — do not extrapolate past
   the edge of the tables, and do not assume a missing item doesn't exist.
+- **Exact numbers from Mojang:** `mcdatagen.py list` shows the data and resource
+  `pack_format` of every version with generated reports, read from that version's
+  server.jar. For a version past the tables' last row, use those numbers when the
+  reports exist (the wiki still tells you what changed). No reports, and the user
+  declines the download? Look the numbers up on the wiki as above.
 
 Remember the `/reload` boundary when advising on iteration: tags, loot tables,
 recipes, advancements, item modifiers, predicates, functions, and structure

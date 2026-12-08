@@ -3,9 +3,9 @@ minecraft-mapmaking — Minecraft Java Edition mapmaking reference
 This file incorporates and adapts material from the Minecraft Wiki
 (https://minecraft.wiki), which is licensed CC BY-NC-SA 3.0
 (https://creativecommons.org/licenses/by-nc-sa/3.0/). Some passages are quoted
-verbatim (marked where they occur); the pack_format and reload-behavior tables
-are adapted from wiki tables. Source pages are named inline in the sections
-that draw on them.
+verbatim (marked where they occur); the pack_format tables (data and resource
+packs) and the reload-behavior table are adapted from wiki tables. Source pages
+are named inline in the sections that draw on them.
 
 As an adaptation of CC BY-NC-SA 3.0 material, this file is distributed under
 CC BY-NC-SA 4.0 (permitted by Section 4(b) of the 3.0 license). See LICENSE in
@@ -184,6 +184,12 @@ is missing or too old, tell the user which version to install rather than instal
 It takes seconds once Java is there, needs internet once per version, and lookups work
 offline afterwards. No Minecraft EULA acceptance is involved.
 
+PACK FORMATS: generate also records the jar's own pack_format numbers (data and resource,
+from its version.json) in meta.json, and `list` shows them. They are authoritative, so use
+them for versions past the part 10 tables; those tables add the key changes. 1.13 jars
+have no version.json. Reports made before this was added show "not recorded", and an
+unrecognized layout shows "unknown" rather than a guess: use the tables or the wiki then.
+
 COMMANDS: check <ver> <pack> flags IDs absent from that version (namespaced IDs in any
 .mcfunction/.json file, selector type= values, and the ID arguments of summon, give,
 setblock, fill, effect give, particle, playsound and enchant). Also: lookup <ver> <id>,
@@ -198,11 +204,12 @@ recognized too.
 
 LIMITS: IDs only, not command syntax, JSON structure, NBT/component values or logic. Not
 resource-pack IDs (models, textures, custom sounds) either; those can show up as false
-positives. Some JSON "type" values in older versions were hard-coded rather than registry
-entries, so expect a few false positives there; judge each flag. 1.13 has no
-registries.json, so only item/block arguments in commands are checked there. Nothing
-before 1.13: for the source side of a legacy conversion, use the wiki's History sections
-(part 13).
+positives. Resource-pack assets (models, textures, sounds, shaders, language files) are only
+in the client jar, not the server jar, so the reports can't verify them. Some JSON "type"
+values in older versions were hard-coded rather than registry entries, so expect a few
+false positives there; judge each flag. 1.13 has no registries.json, so only item/block
+arguments in commands are checked there. Nothing before 1.13: for the source side of a
+legacy conversion, use the wiki's History sections (part 13).
 
 =====================================================================
 2. VERSIONING
@@ -268,9 +275,10 @@ Title: Tutorial:Creating a data pack
 Section: "Pack min_format and max_format" (also see "Pack format")
 When to use: reference when creating a datapack. Always know what Minecraft version the
 pack targets. NOTE: this section's own table is template-broken (see part 1, #6) — use the
-verified static pack_format table in part 10 instead of re-fetching this live. For a
-version past that table's last row, web-fetch `Pack format` § "Data pack format history"
-(see part 1, #6) — it also lists each format's breaking changes.
+verified static data pack pack_format table in part 10 instead of re-fetching this live.
+For a version past that table's last row, web-fetch `Pack format` § "Data pack format
+history" (see part 1, #6) — it also lists each format's breaking changes. Resource packs
+use a different numbering: see the resource pack table in part 10.
 
 Title: Item modifier
 Section: whole page
@@ -359,6 +367,10 @@ Section: whole page
 When to use: the detailed JSON spec for blockstates, block models, item models, and item
 predicates — the concrete how-to that "Resource pack" doesn't cover. Pair the two the same
 way "Data pack" pairs with "Tutorial:Creating a data pack".
+
+Resource packs have their OWN pack_format numbers, separate from data packs' — use the
+resource pack table in part 10, never the data pack one, for a resource pack's
+pack.mcmeta.
 
 These exist as real pages but are NOT in Category:Resource_packs — look them up by exact
 title directly:
@@ -494,8 +506,15 @@ that the version/feature doesn't exist. Do not silently extrapolate past the edg
 tables.
 
 =====================================================================
-10. VERIFIED STATIC REFERENCE: pack_format TABLE
+10. VERIFIED STATIC REFERENCE: pack_format TABLES (DATA PACKS AND RESOURCE PACKS)
 =====================================================================
+
+Data packs and resource packs have SEPARATE pack_format numbers that only match by
+coincidence (both were 4 in 1.13; by 26.3 data packs are 121.0 and resource packs 97.1).
+Use the data pack table for a data pack's pack.mcmeta and the resource pack table for a
+resource pack's. Never take a number from the other table.
+
+--- DATA PACKS ---
 
 The live wiki table for this is template-broken via the minecraft-wiki MCP (see part 1,
 #6) — a web fetch works, but this range is stable enough to bake in directly rather than
@@ -531,6 +550,48 @@ Format | Versions           | Key changes
 101.1  | 26.1–26.1.2        | Data-driven villager trades; world clocks
 107.1  | 26.2               | Sulfur cube system additions
 121.0  | 26.3               | /compute; /posteffect; new item components; signs don't run click events by default
+129.0  | 26.4               | Validation errors fail pack load/commands; flowing fluids removed;
+                            | large_dripstone feature -> large_speleothem; /effect takes tags
+
+--- RESOURCE PACKS ---
+
+Source: `Pack format` § "Resource pack format history" (release rows; the wiki also has a
+full table with snapshot values) and each version's own page. The key changes for each
+row summarize everything between the previous release and that one. The 26.3 and 26.4
+values were cross-checked against the server jars' version.json. Formats 1-3 predate
+data packs and matter mainly when converting an old map's resource pack (part 13).
+Same staleness rule as the data pack table: don't assume it extends past its last row.
+
+Format | Versions           | Key changes
+-------|--------------------|-----------------------------------------------------------
+1      | 1.6.1–1.8.9        | First resource pack format (replaced texture packs)
+2      | 1.9–1.10.2         | Model system changes (multipart blockstates, display changes)
+3      | 1.11–1.12.2        | All file names must be lowercase
+4      | 1.13–1.14.4        | The Flattening: most block/item textures renamed;
+                            | textures/blocks -> textures/block, textures/items -> textures/item
+5      | 1.15–1.16.1        | Chest/banner/shield textures use alpha; glint texture changed
+6      | 1.16.2–1.16.5      | Wall model changes (format 5 no longer works on 1.16)
+7      | 1.17–1.17.1        | grass_path renamed to dirt_path; drowned texture mirroring
+8      | 1.18–1.18.2        | inventory.png gains a thin effect-list sprite
+9      | 1.19–1.19.2        | pack.mcmeta "filter" section
+12     | 1.19.3             | atlases/ directory; fixers for formats 3-4 (pre-Flattening) removed
+13     | 1.19.4             | Enchant glint split into entity/item textures; legacy_smithing.png
+15     | 1.20–1.20.1        | legacy_unicode font removed; minecraft.png logo layout changed
+18     | 1.20.2             | supported_formats and overlays in pack.mcmeta; nine-sliced GUI sprites
+22     | 1.20.3–1.20.4      | grass renamed to short_grass; textures must be .png
+32     | 1.20.5–1.20.6      | map_icons.png split into sprites; wolf armor; menu GUI textures
+34     | 1.21–1.21.1        | Trial spawner sound events renamed; new music discs
+42     | 1.21.2–1.21.3      | Shader/post-effect definitions changed; equipment models
+46     | 1.21.4             | Data-driven item models (items/ folder)
+55     | 1.21.5             | enchanted_glint_entity -> enchanted_glint_armor; shader JSONs removed
+63     | 1.21.6             | Uniform blocks in core shaders; model rotations not limited to 22.5°
+64     | 1.21.7–1.21.8      | No changes (bump missed in 1.21.7-rc1)
+69.0   | 1.21.9–1.21.10     | Minor-version component added; chain -> iron_chain; OpenGL 3.3
+75.0   | 1.21.11            | Separate items atlas; mipmap_strategy in .mcmeta; sun/moon moved
+84.0   | 26.1–26.1.2        | Entity textures moved into per-entity folders; item model transforms
+88.0   | 26.2               | Beds and signs use block models; beds atlas removed
+97.1   | 26.3               | Trim palettes moved to textures/palettes/; palettes need base_palette
+104.0  | 26.4               | block/cube_top model removed; some menu lang keys locked; shader changes
 
 =====================================================================
 11. VERIFIED STATIC REFERENCE: CURRENT DATAPACK FOLDER STRUCTURE (post-1.21, singular names)
