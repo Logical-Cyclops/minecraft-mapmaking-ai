@@ -2,15 +2,16 @@
 
 An LLM skill file that turns your AI agent into a Minecraft Java
 Edition mapmaking assistant. It instructs your agent
-where in the Minecraft Wiki it's supposed to search for mapmaker-related information; that way it does so as efficiently as possible and properly assists with a mapmaking dev task free of hallucination and syntax errors.
+where in the Minecraft Wiki it's supposed to search for mapmaker-related information, and to prioritize reading the game's own data over the wiki for names and file formats (IDs, commands, folders and so on) when the optional ID checker below is set up, since the wiki can lag behind a release or simply be wrong. That way it assists with a mapmaking dev task as efficiently and as competently as possible, free of hallucination and syntax errors.
 
 It's meant to work in tandem with this MCP: https://github.com/L3-N0X/Minecraft-Wiki-MCP
 
 Two optional extras come bundled in `minecraft-mapmaking/scripts/`: an **offline copy of the
 wiki** (Kiwix's snapshot of the English Minecraft Wiki, which also has the tables and
 changelogs the MCP can't render), and an **ID checker** that runs Minecraft's own data
-generator so the agent can confirm every block, item and entity ID in your pack exists in
-your target version.
+generator so the agent can confirm every block, item and entity ID, command and game rule
+in your pack exists in your target version, and look at that version's own vanilla data
+files as examples.
 
 ## How to install
 
@@ -25,9 +26,9 @@ your target version.
 
 5. Optional, for the offline wiki and the ID checker: have Python 3.11 or newer installed. The ID checker also needs Java to run the game's data generator; the agent tells you which version your target Minecraft version needs (e.g. Java 25 for 26.3).
 
-The first time the skill runs in a session, the agent checks for these extras and asks before downloading anything: the offline wiki is about 2 GB, plus about 25 MB for the library that reads it. If you say no, it remembers and stops asking. When you have the offline wiki, it checks for a newer one at most once a day. Everything it downloads goes into one folder, `minecraft-mapmaking-data` in your home directory; delete that folder to remove all of it.
+The first time the skill runs in a session, the agent checks for these extras and asks before downloading anything: the offline wiki is about 2 GB, plus about 25 MB for the library that reads it. If you say no, it remembers and stops asking. When you have the offline wiki, it checks for a newer one at most once a day. Everything it downloads goes into one folder, `minecraft-mapmaking-data` in your home directory.
 
-After completing those steps, you are ready to begin having your LLM agent augment your mapmaking workflow. You should find yourself fixing and shipping features meaningfully faster than what could be done by hand.
+After completing those steps, you are ready to begin having your LLM agent augment your mapmaking workflow. You should find yourself fixing and shipping features meaningfully faster than what you could do otherwise by hand.
 
 You can watch some examples of me using the tool in action here:
 https://www.youtube.com/playlist?list=PLDro7Rr0m9_I
@@ -65,18 +66,26 @@ https://www.youtube.com/playlist?list=PLDro7Rr0m9_I
   It knows which Minecraft versions the copy covers and goes to the live wiki for
   anything newer.
 
-- Check every ID in a pack against the game's own lists for your target version before
-  calling it done, catching renamed or split IDs (like `@e[type=potion]`, which matches
-  nothing since 1.21.5) that would otherwise fail silently in game.
+- Check every ID, command and game rule in a pack against the game's own lists for your
+  target version before calling it done, catching renamed or split IDs (like
+  `@e[type=potion]`, which matches nothing since 1.21.5), removed commands and renamed
+  game rules before you ever load the pack.
+
+- Show you the game's own vanilla files for your exact version (a loot table, a worldgen
+  feature and so on) as a starting point, straight from the game jar instead of from the
+  wiki.
 
 ## Limitations
 
 - This is a tool only meant to be used by advanced mapmakers, not by individuals with limited to no understanding of mapmaking at all. It works best at refining, extending, or updating existing work rather than making, say, an entire minigame from scratch (not that it can't, just that it isn't optimized or intended to be used for vibecoding purposes).
 
-- The wiki reference snapshots (`pack_format` table, folder structure, reload
-  behavior) are point-in-time. When a Minecraft version or registry newer than
-  the wiki reference snapshot comes up, the agent is instructed to re-verify live rather than
-  trust the snapshot.
+- The wiki reference snapshots (`pack_format` tables, core folder structure, reload
+  behavior) are point-in-time. When something comes up that they don't cover, like a
+  newer Minecraft version or a type of data pack file that was added, renamed or moved
+  (such as dialogs being added in 1.21.6; `worldgen/configured_feature/` becoming
+  `worldgen/feature/` in 26.3, etc.), the agent is instructed to look it up again (in the
+  game's own data when the ID checker is set up, otherwise on the wiki) rather than trust
+  the snapshot blindly.
 
 - Even with the MCP, skill file, and the wiki reference snapshot file
   combined, the agent may still make minor logical mistakes or miss some things
@@ -86,11 +95,11 @@ https://www.youtube.com/playlist?list=PLDro7Rr0m9_I
   green light to modify or create any datapack files or logic.
 
 - The bundled scripts were written to work on Windows, macOS and Linux, but they have
-  only been tested on Linux.
+  only been tested so far on Linux.
 
-- The ID checker only checks that IDs exist, not command syntax or logic, and it works
-  for Minecraft 1.13 and later (1.13 itself only partly). An in-game test is still the
-  final word.
+- The ID checker only checks that IDs, commands and game rules exist, not command syntax
+  or logic, and it works for Minecraft 1.13 and later (1.13 itself only partly). An
+  in-game test is still the final word.
 
 ## Legacy conversion scope
 
@@ -108,7 +117,7 @@ https://www.youtube.com/playlist?list=PLDro7Rr0m9_I
   single-fire sequences you'll be asked to describe the intended mechanic in plain
   language so the behavior can be reconstructed reliably.
 
-## Which Claude model to use (if you're on Claude)
+## Which Claude model - or its competitor equivalents - to use
 
 All three models write correct datapack code — the difference is when to
 reach for which. Sonnet handles anything you can hold in your head. Opus

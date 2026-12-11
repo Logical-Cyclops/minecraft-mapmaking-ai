@@ -17,13 +17,19 @@ Usage:
                                              make the reports (asks nothing itself:
                                              without --yes it only says what it would
                                              download, so the agent can ask the user)
-  mcdatagen.py check    VERSION PACK_DIR     flag IDs in a pack that don't exist in VERSION
+  mcdatagen.py check    VERSION PACK_DIR     flag IDs, command names and game rules in a
+                                             pack that don't exist in VERSION
   mcdatagen.py lookup   VERSION ID           where an ID exists (registry, block, data)
   mcdatagen.py registry VERSION [NAME [FILTER]]   registry names, or one registry's entries
   mcdatagen.py block    VERSION BLOCK        a block's state properties and values
   mcdatagen.py command  VERSION NAME [DEPTH] a command's syntax, from the command tree
-  mcdatagen.py folders  VERSION              data-pack folders (datapack.json, recent versions only)
+  mcdatagen.py folders  VERSION              data-pack folders (datapack.json, 1.21.2 and later)
+  mcdatagen.py example  VERSION PATH         print a vanilla data file as the game ships it,
+                                             e.g. worldgen/feature/large_dripstone
+  mcdatagen.py examples VERSION FOLDER [TEXT]  vanilla files in a folder, only those
+                                             containing TEXT if given
 """
+import gzip
 import hashlib
 import io
 import json
@@ -43,6 +49,7 @@ MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 UA = {"User-Agent": "minecraft-mapmaking-skill/1 (mcdatagen.py)"}
 KEEP_REPORTS = ("registries.json", "blocks.json", "commands.json", "datapack.json",
                 "items.json", "json-rpc-api-schema.json")
+VANILLA = "vanilla_data.json.gz"   # the jar's data/**/*.json, keyed by path after data/
 
 
 def data_dir():
@@ -61,6 +68,9 @@ def fetch_json(url):
 
 # --- generate ------------------------------------------------------------------
 
+FIRST_GENERATOR = "18w01a"   # the 1.13 snapshot that exposed the data generator
+
+
 def version_info(version):
     m = fetch_json(MANIFEST)
     v = next((x for x in m["versions"] if x["id"] == version), None)
@@ -68,6 +78,12 @@ def version_info(version):
         sys.exit(f"UNKNOWN VERSION: {version!r} is not in Mojang's version list "
                  f"(latest release {m['latest']['release']}, snapshot {m['latest']['snapshot']}). "
                  "Use the exact id, e.g. 26.3, 1.21.11, 1.20.4, 26.4-rc-1.")
+    first = next((x for x in m["versions"] if x["id"] == FIRST_GENERATOR), None)
+    if first and v["releaseTime"] < first["releaseTime"]:
+        sys.exit(f"NO DATA GENERATOR: {version} predates the data generator (added in 1.13, "
+                 f"snapshot {FIRST_GENERATOR}), so there are no reports to make. For pre-1.13 "
+                 "versions use the wiki: History sections and \"Java Edition pre-flattening data "
+                 "values\" (reference part 13).")
     d = fetch_json(v["url"])
     server = d.get("downloads", {}).get("server")
     if not server:
@@ -112,15 +128,41 @@ def download(url, dest, sha1):
         sys.exit("DOWNLOAD FAILED: checksum mismatch on server.jar; try again.")
 
 
-def data_index(jar):
-    """IDs of the vanilla data files (loot tables, enchantments, tags, worldgen...)."""
+def game_zip(jar):
+    """The jar holding the game's own files: the server.jar itself, or from 1.18 the
+    inner jar the bundler server.jar carries."""
     z = zipfile.ZipFile(jar)
-    names = z.namelist()
-    if "META-INF/versions.list" in names:          # 1.18+ bundler jar: data is in the inner jar
+    if "META-INF/versions.list" in z.namelist():
         line = z.read("META-INF/versions.list").decode().split("\n")[0]
         inner = "META-INF/versions/" + line.split("\t")[2]
         z = zipfile.ZipFile(io.BytesIO(z.read(inner)))
-        names = z.namelist()
+    return z
+
+
+def jar_version(jar):
+    """The version id in the jar's version.json (absent in 1.13), or None."""
+    z = zipfile.ZipFile(jar)
+    if "version.json" not in z.namelist():
+        return None
+    v = json.loads(z.read("version.json"))
+    return v.get("id") or v.get("name")
+
+
+def save_vanilla(jar, out):
+    """Keep the contents of the vanilla JSON data files (about 1.5 MB compressed in
+    26.3); structure .nbt files are skipped. Returns how many files were saved."""
+    z = game_zip(jar)
+    files = {n[len("data/"):]: z.read(n).decode("utf-8", errors="replace")
+             for n in z.namelist() if n.startswith("data/") and n.endswith(".json")}
+    with gzip.open(out / VANILLA, "wt", encoding="utf-8", compresslevel=9) as f:
+        json.dump(files, f, separators=(",", ":"))
+    return len(files)
+
+
+def data_index(jar):
+    """IDs of the vanilla data files (loot tables, enchantments, tags, worldgen...)."""
+    z = game_zip(jar)
+    names = z.namelist()
     index = {}
     for n in names:
         if not n.startswith("data/") or n.endswith("/"):
@@ -167,11 +209,46 @@ def pack_formats(jar):
                     "changed it); use the reference's tables or the wiki"}
 
 
+def check_jar(jar, version):
+    v = jar_version(jar)
+    if v is not None and v != version:
+        sys.exit(f"WRONG JAR: {jar} is version {v}, not {version}.")
+
+
+def add_vanilla(version, out, jar=None, yes=False):
+    """Reports made before the vanilla files were saved: fetch the jar again for them
+    only (no Java needed)."""
+    info = version_info(version)
+    size_mb = round(info["server"]["size"] / 1e6)
+    if not yes:
+        print(f"PLAN for {version}: the reports exist, but the vanilla data files aren't saved "
+              "(reports made before they were). To add them:")
+        print("  " + (f"use the jar at {jar}" if jar else
+                      f"download server.jar from Mojang ({size_mb} MB, deleted afterwards)"))
+        print("  no Java needed. Re-run with --yes once the user agrees.")
+        return
+    with tempfile.TemporaryDirectory(prefix="mcdatagen-") as tmp:
+        if jar:
+            server = Path(jar).resolve()
+            check_jar(server, version)
+        else:
+            server = Path(tmp) / "server.jar"
+            print(f"downloading server.jar ({size_mb} MB)...", file=sys.stderr)
+            download(info["server"]["url"], server, info["server"]["sha1"])
+        n = save_vanilla(server, out)
+    meta = json.loads((out / "meta.json").read_text(encoding="utf-8"))
+    meta["files"] = sorted(f.name for f in out.iterdir() if f.name != "meta.json")
+    (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    print(f"OK: saved {n} vanilla data files for {version} to {out / VANILLA}")
+
+
 def cmd_generate(version, jar=None, java=None, yes=False):
     out = report_dir(version)
     if (out / "meta.json").exists():
-        print(f"CACHED: reports for {version} already exist in {out}")
-        return
+        if (out / VANILLA).exists():
+            print(f"CACHED: reports for {version} already exist in {out}")
+            return
+        return add_vanilla(version, out, jar, yes)
     info = version_info(version)
     java = find_java(java)
     have = java_major(java) if java else None
@@ -195,6 +272,7 @@ def cmd_generate(version, jar=None, java=None, yes=False):
         tmp = Path(tmp)
         if jar:
             server = Path(jar).resolve()
+            check_jar(server, version)
         else:
             server = tmp / "server.jar"
             print(f"downloading server.jar ({size_mb} MB)...", file=sys.stderr)
@@ -219,6 +297,7 @@ def cmd_generate(version, jar=None, java=None, yes=False):
                       for f in sorted(comp.glob("*.json"))}
             (out / "item_components.json").write_text(json.dumps(merged), encoding="utf-8")
         (out / "data_index.json").write_text(json.dumps(data_index(server)), encoding="utf-8")
+        save_vanilla(server, out)
         meta = {"version": version, "released": info["released"], "java": have,
                 "generated": date.today().isoformat(), "bundler_jar": bundler,
                 "pack_format": pack_formats(server),
@@ -282,6 +361,33 @@ class Reports:
 
     def blocks(self):
         return self.load("blocks.json") or {}
+
+    def item_components(self):
+        """Default components per item: the "Default Components" report (26.1+, saved as
+        item_components.json) or, in 1.20.5-1.21.11, items.json, which holds the same
+        {"components": {...}} entries. Anything else (1.13's plain item list, an unknown
+        layout) gives nothing rather than a guess."""
+        comp = self.load("item_components.json")
+        if comp:
+            return comp
+        items = self.load("items.json")
+        if isinstance(items, dict) and items and all(
+                isinstance(v, dict) and isinstance(v.get("components"), dict)
+                for v in list(items.values())[:20]):
+            return items
+        return {}
+
+    def vanilla(self):
+        """{path after data/: file text}, or exit if these reports predate saving them."""
+        if "vanilla" not in self._cache:
+            p = self.dir / VANILLA
+            if not p.exists():
+                sys.exit(f"NO VANILLA FILES for {self.version}: these reports were made before "
+                         f"they were saved. `mcdatagen.py generate {self.version}` (without "
+                         "--yes first) says what it would download to add them; ask the user.")
+            with gzip.open(p, "rt", encoding="utf-8") as f:
+                self._cache["vanilla"] = json.load(f)
+        return self._cache["vanilla"]
 
     def data(self):
         return self.load("data_index.json") or {}
@@ -349,6 +455,75 @@ def bare_id(tok):
     """'minecraft:stone[facing=up]{..}' / 'diamond_sword[...]' -> 'minecraft:stone'."""
     m = re.match(r"#?[a-z0-9_.-]+(?::[a-z0-9_./-]+)?", tok)
     return m.group(0) if m else None
+
+
+def command_heads(line):
+    """Yield (command name, arguments) for a function line and for each command it runs
+    through `execute ... run` or `return run`."""
+    t = tokens(line.lstrip("/"))
+    while t:
+        yield t[0], t[1:]
+        if t[0] not in ("execute", "return") or "run" not in t:
+            return
+        t = t[t.index("run") + 1:]
+
+
+def logical_lines(text):
+    """Yield (first line number, line) for a function file, joining lines that end in a
+    backslash with the next one (allowed since 1.20.2; leading spaces of the continued
+    line are dropped)."""
+    buf, start = None, 0
+    for n, line in enumerate(text.splitlines(), 1):
+        if buf is None:
+            buf, start = line.rstrip(), n
+        else:
+            buf += line.strip()
+        if buf.endswith("\\"):
+            buf = buf[:-1]
+            continue
+        yield start, buf
+        buf = None
+    if buf is not None:
+        yield start, buf
+
+
+def command_tree(rep):
+    """Top-level command names and /gamerule names from commands.json, or None for each
+    part that can't be read. Game rules are literal words under /gamerule in every
+    version since 1.13 (26.x lists both advance_time and minecraft:advance_time)."""
+    tree = rep.load("commands.json")
+    roots = tree.get("children") if isinstance(tree, dict) else None
+    if not isinstance(roots, dict) or not roots:
+        return None, None
+    rules = roots.get("gamerule", {}).get("children") or {}
+    if not rules or any(c.get("type") != "literal" for c in rules.values()):
+        rules = None
+    return set(roots), (set(rules) if rules else None)
+
+
+MACRO_KEY = re.compile(r"[A-Za-z0-9_]+")
+
+
+def macro_warnings(line):
+    """Likely macro mistakes in one function line (wiki: Function (Java Edition) § Macros).
+    A line without the leading $ keeps $(key) as literal text: a load error in most
+    commands, printed as-is in say/tellraw text, so it's a warning, not an error."""
+    if "$(" not in line:
+        return []
+    if not line.startswith("$"):
+        return ["has $(...) but doesn't start with $, so $(...) stays literal text (a load "
+                "error in most commands, printed as-is in say/tellraw text); add $ if it's "
+                "meant as a macro line"]
+    out = []
+    for m in re.finditer(r"\$\(", line):
+        close = line.find(")", m.end())
+        if close == -1:
+            out.append("unclosed $( in a macro line")
+            break
+        key = line[m.end():close]
+        if not MACRO_KEY.fullmatch(key):
+            out.append(f"$({key}) isn't a valid macro key (only a-z, A-Z, 0-9 and _)")
+    return out
 
 
 def command_checks(line):
@@ -443,6 +618,7 @@ def cmd_check(version, pack):
         if not k.startswith("tags/"):
             everything |= set(v)
     problems = []
+    macro = []
     if rep.partial:
         print(f"NOTE: {version} reports have no registries.json (it starts in 1.14), so only "
               "item and block IDs in commands are checked; entity types, effects, selectors and "
@@ -450,10 +626,19 @@ def cmd_check(version, pack):
     pack = Path(pack).resolve()
     own = own_ids(pack)
     components = regs.get("minecraft:data_component_type", set())
+    roots, rules = command_tree(rep)
+    if roots is None:
+        print(f"NOTE: no readable commands.json in the {version} reports, so command names and "
+              "game rules were NOT checked.\n")
+    elif rules is None:
+        print(f"NOTE: /gamerule in {version}'s commands.json isn't a plain list of rule names, "
+              "so game rules were NOT checked (Mojang may have changed the format).\n")
     files = [p for p in pack.rglob("*") if p.suffix in (".mcfunction", ".json") and p.is_file()]
     for f in files:
         rel = f.relative_to(pack)
-        for n, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        text = f.read_text(encoding="utf-8", errors="replace")
+        for n, line in (logical_lines(text) if f.suffix == ".mcfunction"
+                        else enumerate(text.splitlines(), 1)):
             s = line.strip()
             if not s or s.startswith("#") and f.suffix == ".mcfunction":
                 continue
@@ -467,6 +652,8 @@ def cmd_check(version, pack):
                     found.append((ident, "id", f"not in any {version} registry, block list or "
                                                "vanilla data"))
             if f.suffix == ".mcfunction":
+                for why in macro_warnings(s):
+                    macro.append(f"{rel}:{n}: {why}\n    {s[:160]}")
                 for t in ([] if rep.partial else selector_types(s)):
                     if "$(" in t:
                         continue
@@ -475,6 +662,18 @@ def cmd_check(version, pack):
                             found.append((norm(t), "#tag", f"no vanilla entity-type tag {t}"))
                     elif norm(t) not in regs.get("minecraft:entity_type", set()):
                         found.append((norm(t), "type=", f"not a {version} entity type"))
+                for name, args in ([] if s.startswith("$") or roots is None else command_heads(s)):
+                    if "$(" in name:
+                        break
+                    if name not in roots:
+                        found.append(("/" + name, "command", f"no /{name} command in {version} "
+                                      "(removed or renamed, or a mod/plugin command)"))
+                        break
+                    if name == "gamerule" and rules and args and "$(" not in args[0] \
+                            and args[0] not in rules:
+                        found.append(("gamerule " + args[0], "game rule",
+                                      f"not a {version} game rule (renamed or removed); "
+                                      f"`command {version} gamerule 1` lists them"))
                 for kind, ident in command_checks(s):
                     if not ident or rep.partial and kind not in ("item", "block"):
                         continue
@@ -492,17 +691,24 @@ def cmd_check(version, pack):
                 if ident in seen:
                     continue
                 seen.add(ident)
-                if ident.split(":", 1)[0] == "minecraft":   # other namespaces are the pack's own
+                # other namespaces are the pack's own
+                if kind in ("command", "game rule") or ident.split(":", 1)[0] == "minecraft":
                     problems.append(f"{rel}:{n}: {ident} ({kind}) — {why}\n    {s[:160]}")
     print(f"Checked {len(files)} files in {pack} against {version} reports.")
     if not problems:
-        print("No unknown minecraft: IDs found. (This checks IDs only, not syntax or logic;"
+        print("No unknown minecraft: IDs, commands or game rules found. (This checks names "
+              "only, not syntax or logic;"
               " still smoke-test in game.)")
-        return
-    print(f"{len(problems)} possible problems — each ID is absent from {version}'s own lists "
-          "and from the packs' own files, so it was likely renamed, split or removed (or is a "
-          "resource-pack ID, which this can't see):\n")
-    print("\n".join(problems))
+    else:
+        print(f"{len(problems)} possible problems — each ID, command or game rule is absent "
+              f"from {version}'s own lists "
+              "and from the packs' own files, so it was likely renamed, split or removed (or "
+              "is a resource-pack ID, which this can't see):\n")
+        print("\n".join(problems))
+    if macro:
+        print(f"\n{len(macro)} macro warnings (macro lines are only parsed when the function "
+              "runs, so a clean load doesn't prove them; call the function in game):\n")
+        print("\n".join(macro))
 
 
 # --- lookups ------------------------------------------------------------------------
@@ -526,7 +732,7 @@ def cmd_lookup(version, ident):
     b = rep.blocks().get(i)
     if b and b.get("properties"):
         print("block states: " + "; ".join(f"{k}={'|'.join(v)}" for k, v in b["properties"].items()))
-    comp = (rep.load("item_components.json") or {}).get(i)
+    comp = rep.item_components().get(i)
     if comp:
         print("default item components: " + json.dumps(comp)[:1500])
 
@@ -604,11 +810,78 @@ def cmd_command(version, name, depth=6):
               "command's wiki page for those arguments.")
 
 
+def vanilla_key(path, files, folder=False):
+    """'worldgen/feature/large_dripstone' -> 'minecraft/worldgen/feature/large_dripstone.json'.
+    Also accepts data/..., a .json ending, a namespace folder or ns:path."""
+    p = path.strip().replace("\\", "/").strip("/")
+    if p.startswith("data/"):
+        p = p[len("data/"):]
+    if ":" in p.split("/")[0]:
+        ns, _, rest = p.partition(":")
+        p = ns + "/" + rest
+    namespaces = {k.split("/", 1)[0] for k in files}
+    if p.split("/", 1)[0] not in namespaces:
+        p = "minecraft/" + p
+    if folder:
+        return p.removesuffix(".json").rstrip("/") + "/"
+    return p if p.endswith(".json") else p + ".json"
+
+
+def shown(key):
+    return key.removeprefix("minecraft/").removesuffix(".json")
+
+
+def cmd_example(version, path):
+    files = Reports(version).vanilla()
+    key = vanilla_key(path, files)
+    if key in files:
+        print(f"# data/{key} in {version} (vanilla files leave out optional fields at their "
+              "defaults)")
+        print(files[key])
+        return
+    name = key.rsplit("/", 1)[-1]
+    close = [k for k in files if k.endswith("/" + name)] or \
+            [k for k in files if name.removesuffix(".json") in k.rsplit("/", 1)[-1]]
+    print(f"no vanilla file data/{key} in {version}.")
+    if close:
+        here = key.rsplit("/", 1)[0] + "/"
+        close.sort(key=lambda k: (not k.startswith(here), k))
+        print("Similar files:\n  " + "\n  ".join(shown(k) for k in close[:20]))
+
+
+def cmd_examples(version, folder, text=None):
+    files = Reports(version).vanilla()
+    prefix = vanilla_key(folder, files, folder=True)
+    inside = sorted(k for k in files if k.startswith(prefix))
+    if not inside:
+        # list what the nearest existing parent folder holds, so a renamed folder shows up
+        # (e.g. worldgen/feature in 1.21.11 lists worldgen/configured_feature)
+        parent = prefix.rstrip("/").split("/")
+        while len(parent) > 1:
+            parent = parent[:-1]
+            base = "/".join(parent) + "/"
+            subs = sorted({base + k[len(base):].split("/")[0] for k in files
+                           if k.startswith(base) and "/" in k[len(base):]})
+            if subs:
+                where = shown(base.rstrip("/")) if len(parent) > 1 else "data/minecraft"
+                sys.exit(f"no vanilla files under data/{prefix} in {version}. Folders in "
+                         f"{where}: " + ", ".join(shown(t) for t in subs))
+        sys.exit(f"no vanilla files under data/{prefix} in {version}.")
+    hits = [k for k in inside if text is None or text in files[k]]
+    what = f" containing {text!r}" if text is not None else ""
+    print(f"{len(hits)} of {len(inside)} vanilla files in data/{prefix}{what} ({version}):")
+    for k in hits[:200]:
+        print("  " + shown(k))
+    if len(hits) > 200:
+        print(f"  ... and {len(hits) - 200} more; add TEXT to narrow it down")
+
+
 def cmd_folders(version):
     d = Reports(version).load("datapack.json")
     if not d:
-        sys.exit(f"no datapack.json for {version} (only recent versions produce it); use the "
-                 "reference file's folder table instead")
+        sys.exit(f"no datapack.json for {version} (the folder report starts in 1.21.2); use "
+                 "reference part 11 instead: the core folders, the pre-1.21 plural names and "
+                 "Data pack § History")
     print("Folders under data/<namespace>/ for " + version + ". 'experimental' = Mojang's "
           "stable:false, the folders the wiki marks with *\n(they need a world rejoin or "
           "restart, not /reload; see reference part 12).\n")
@@ -636,7 +909,8 @@ def cmd_list():
     print("cached report versions:" + ("" if vs else " (none)"))
     for v in vs:
         meta = json.loads((root / v / "meta.json").read_text(encoding="utf-8"))
-        print(f"  {v:12} {format_summary(meta)}")
+        saved = "vanilla files saved" if (root / v / VANILLA).exists() else "no vanilla files"
+        print(f"  {v:12} {format_summary(meta)}; {saved}")
 
 
 def main(argv):
@@ -669,6 +943,10 @@ def main(argv):
             cmd_command(rest[0], rest[1], int(rest[2]) if len(rest) > 2 else 6)
         elif cmd == "folders" and rest:
             cmd_folders(rest[0])
+        elif cmd == "example" and len(rest) == 2:
+            cmd_example(*rest)
+        elif cmd == "examples" and len(rest) in (2, 3):
+            cmd_examples(*rest)
         else:
             sys.exit(__doc__)
     except urllib.error.URLError as e:

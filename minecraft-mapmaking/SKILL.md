@@ -44,7 +44,7 @@ Then the task. If the skill was invoked without one, or the request doesn't say 
 ask what they want to do before reading anything. Once the task is known, read only the
 project files it involves.
 
-## Core principle: ground truth comes from the project, then the live wiki — not from memory
+## Core principle: ground truth comes from the project, the game and the wiki, not memory
 
 Minecraft's datapack and resource-pack formats change often (folder renames,
 `pack_format` bumps, NBT→data-components, worldgen rewrites), so your training
@@ -69,6 +69,22 @@ knowledge is likely stale. In priority order:
    answering datapack/format questions from memory.
 4. **Check IDs against the game's own lists** (see "Verifying IDs with the data
    generator") before calling a pack done.
+
+**Which source wins.** The wiki can lag behind a release or simply be wrong, even in
+its technical tables. So:
+
+- **Names and existence** (IDs, data-pack folders, commands and their syntax tree,
+  game rules, `pack_format`): the game's own reports via `mcdatagen.py`, when they
+  exist for the target version. They are generated from the jar, so they are exact.
+  The wiki is the fallback when there are no reports.
+- **File shape** (which fields a JSON file has and how they nest): start from a vanilla
+  file of the same type for that version (`mcdatagen.py example` / `examples`). Vanilla
+  files leave out optional fields at their defaults, so read the wiki for the options.
+- **Meaning, behavior, history and techniques:** the wiki. The reports only say that
+  something exists, not what it does or how it changed.
+- **When they disagree, the game wins,** and tell the user about the disagreement.
+  The in-game test is the final judge. Reading the game's code is a last resort for a
+  real dispute, not a routine step.
 
 ## Using the minecraft-wiki MCP (and when a web fetch is required instead)
 
@@ -143,17 +159,29 @@ runs it once per version, caches the reports in `~/minecraft-mapmaking-data/repo
 searches them.
 
 - **Before calling a pack done** (always after a conversion), run
-  `mcdatagen.py check <version> <pack folder>` and fix or explain every flagged ID. While
-  writing, use `lookup` (does this ID exist, and where), `block` (state properties),
-  `command` (syntax tree), `registry`, and `folders` (data-pack folders and which are
-  experimental, in recent versions).
+  `mcdatagen.py check <version> <pack folder>` and fix or explain every flagged ID,
+  command or game rule. While writing, use `lookup` (does this ID exist, and where),
+  `block` (state properties), `command` (syntax tree), `registry`, `folders`
+  (data-pack folders and which are experimental, from 1.21.2), and `example` /
+  `examples` (vanilla data files exactly as that version ships them).
 - **No reports for that version yet:** run `generate <version>` without `--yes` first. It
   prints what's needed: a 30–60 MB server.jar download from Mojang, deleted afterwards, and
   a specific Java version. Ask the user, then re-run with `--yes`. If Java is missing or too
   old, tell them which version to install; don't install it yourself.
-- **Limits:** use exact version IDs (`26.3`, `1.21.11`). 1.14+ has the full report set; 1.13
-  only items, blocks and commands; nothing earlier. It checks IDs only, not syntax, logic or
-  resource-pack IDs, so the in-game smoke test still applies. Part 1c has the details.
+- **No vanilla files for that version** (`example` says so; reports made before they were
+  saved): ask before running `generate <version>` to add them (the same jar download, no
+  Java needed). If the user declines, use the wiki's format page for that file type
+  instead.
+- **Limits:** use exact version IDs (`26.3`, `1.21.11`). Registries start in 1.14, default
+  item components in 1.20.5 and the folder report in 1.21.2; 1.13 has only items, blocks
+  and commands, and there is nothing before 1.13. It checks names only (IDs, command
+  names, game rules), not syntax, logic or resource-pack IDs, so the in-game smoke test
+  still applies. After loading the pack, and before the smoke test, check the console log
+  for errors naming the pack's functions or files (in singleplayer, the launcher's game
+  output; either way, `logs/latest.log`). A function with a syntax error is skipped
+  without any in-game message. Macro lines (starting with `$`) are only parsed when the
+  function runs, so call each macro function in game with real data; the reference's
+  `Function (Java Edition)` entry lists the macro rules. Part 1c has the details.
 - **If the script says the reports are incomplete** (`REPORTS INCOMPLETE`), shows
   `unknown` or `?`, or prints a `WARNING` that something couldn't be read, Mojang may have
   changed the report format. Tell the user that part of the check couldn't run and verify
@@ -162,13 +190,14 @@ searches them.
 
 ## pack.mcmeta, folder structure, and /reload behavior
 
-The reference file's static sections (pack_format tables, current post-1.21
+The reference file's static sections (pack_format tables, the core post-1.21
 **singular** folder names, `/reload`-vs-restart) are a point-in-time snapshot.
 Two rules:
 
 - The `pack.mcmeta` JSON *skeleton* (`pack` → `description` / `pack_format` /
-  `min_format` / `max_format`) is stable — write it directly. The *numbers* and
-  the *folder names* come from the static tables.
+  `min_format` / `max_format`) is stable — write it directly. The *numbers* come
+  from the static tables; the full *folder list* comes from
+  `mcdatagen.py folders <version>` (the reference lists only the core folders).
 - **Staleness guard:** if the task targets a Minecraft version, registry, or
   feature that is **not present** in the static tables, treat that absence as a
   signal to re-verify live via web fetch (`Pack_format`, `Data_pack`,
@@ -183,10 +212,11 @@ Two rules:
 Remember the `/reload` boundary when advising on iteration: tags, loot tables,
 recipes, advancements, item modifiers, predicates, functions, and structure
 templates reload cleanly; experimental / dynamic-registry content (custom
-enchantments, dimensions, worldgen, trims, dialogs, most `*` folders) needs a
-world exit/rejoin or server restart. Where a concept has both an experimental
-and a non-experimental implementation (e.g. instrument via folder vs. via item
-components), mention the live-reloadable path if the user wants fast iteration.
+enchantments, dimensions, worldgen, trims, dialogs, anything `folders` marks
+experimental) needs a world exit/rejoin or server restart. Where a concept has both
+an experimental and a non-experimental implementation (e.g. instrument via folder
+vs. via item components), mention the live-reloadable path if the user wants fast
+iteration.
 
 ## Legacy conversion (old pack / world → current version)
 
@@ -215,6 +245,11 @@ Confidence gradient:
   is unreliable, and ask them to describe the intended mechanic in plain
   language for anything beyond a simple command sequence. Use the extraction to
   cross-check their explanation, not as the source of truth for intent.
+
+**The 1.13 break:** anything from before 1.13 has to cross The Flattening
+(numeric IDs and data values became named IDs) and the command overhaul. Read
+"The Flattening (Java Edition)" and "Java Edition 1.13" § Changes → Command
+format before converting pre-1.13 commands; part 13 of the reference has more.
 
 ### Extracting command-block logic from a pre-1.12 world save
 

@@ -168,21 +168,29 @@ data generator", part 9). The bundled scripts/mcdatagen.py (standard library onl
 and caches the reports in ~/minecraft-mapmaking-data/reports/<version>/:
   registries.json        every ID in every built-in registry (entity types, items, blocks,
                          effects, particles, sounds...); from 1.14
-  blocks.json            every block, with its state properties and allowed values
-  commands.json          the full command tree
-  items.json             item IDs (1.13 only; later versions have them in registries.json)
-  item_components.json   default components per item, when the jar provides them
-  datapack.json          the data-pack folders and which are experimental; recent versions
-  json-rpc-api-schema.json   the Minecraft Server Management Protocol schema, when present
+  blocks.json            every block, with its state properties and allowed values; all
+                         versions from 1.13
+  commands.json          the full command tree; all versions from 1.13
+  items.json             1.13: item IDs only. 1.14-1.20.4: no items.json (item IDs are in
+                         registries.json). 1.20.5-1.21.11: every item's default
+                         components, which `lookup` shows
+  item_components.json   default components per item, from the "Default Components"
+                         report that replaced items.json in 26.1
+  datapack.json          the data-pack folders and which are experimental; from 1.21.2
+  json-rpc-api-schema.json   the Minecraft Server Management Protocol schema; from 1.21.9
   data_index.json        IDs of the vanilla data files inside the jar (loot tables,
                          recipes, tags, enchantments, worldgen...), made by the script
+  vanilla_data.json.gz   the contents of those vanilla JSON files (about 0.3 MB), made by
+                         the script; structure .nbt files aren't kept
 
 GENERATING: `generate <version>` on its own prints a plan: the Java version required (read
 from Mojang's version manifest; e.g. 26.3 needs Java 25, 1.13 needs Java 8) and the
 server.jar download (30–60 MB, deleted afterwards). Ask the user, then add --yes. If Java
 is missing or too old, tell the user which version to install rather than installing it.
 It takes seconds once Java is there, needs internet once per version, and lookups work
-offline afterwards. No Minecraft EULA acceptance is involved.
+offline afterwards. No Minecraft EULA acceptance is involved. Reports made before the
+vanilla files were saved: `generate <version>` then plans only that step (the same jar
+download, no Java needed); `list` shows which versions have them.
 
 PACK FORMATS: generate also records the jar's own pack_format numbers (data and resource,
 from its version.json) in meta.json, and `list` shows them. They are authoritative, so use
@@ -192,7 +200,26 @@ unrecognized layout shows "unknown" rather than a guess: use the tables or the w
 
 COMMANDS: check <ver> <pack> flags IDs absent from that version (namespaced IDs in any
 .mcfunction/.json file, selector type= values, and the ID arguments of summon, give,
-setblock, fill, effect give, particle, playsound and enchant). Also: lookup <ver> <id>,
+setblock, fill, effect give, particle, playsound and enchant), plus command names (also
+after `execute ... run` and `return run`) and /gamerule names, read from that version's
+command tree. Function lines ending in \ are joined with the next line first (1.20.2+).
+Macro lines (starting with $) are skipped for command and game rule checks, since their
+text is only known when the function runs; instead it warns about likely macro mistakes:
+a line using $(...) that doesn't start with $ (sometimes intended, e.g. literal text in
+say), an unclosed $(, and keys with characters other than a-z, A-Z, 0-9 and _.
+
+VANILLA EXAMPLES: example <ver> <path> prints a vanilla data file exactly as that version
+ships it (e.g. `example 26.4 worldgen/feature/large_dripstone`; data/, minecraft/ and
+.json are optional). examples <ver> <folder> [text] lists the vanilla files in a folder,
+only those containing the text if given: `examples 26.4 worldgen/feature large_speleothem`
+finds every vanilla feature using that type. This is the most reliable picture of a file's
+shape for one exact version, but vanilla files leave out optional fields that are at their
+defaults, so the wiki's format page still lists the options. To find the path for an ID,
+run `lookup <ver> <id>`: each `data <folder>` line names a folder holding a vanilla file of
+that name. A `registry` line alone means there is no file: for example, a feature type
+(registry worldgen/feature_type) is not a vanilla feature file, even with the same name.
+
+Also: lookup <ver> <id>,
 block <ver> <block>, command <ver> <name>, registry <ver> [name [filter]], folders <ver>,
 list.
 
@@ -202,14 +229,17 @@ world's generated/ folder, when the packs sit inside a world. Tags written witho
 (e.g. "tag": "minecraft:wool") and NBT paths into components (minecraft:profile.name) are
 recognized too.
 
-LIMITS: IDs only, not command syntax, JSON structure, NBT/component values or logic. Not
+LIMITS: names only (IDs, command names, game rules), not command syntax, JSON structure,
+NBT/component values or logic. Not
 resource-pack IDs (models, textures, custom sounds) either; those can show up as false
 positives. Resource-pack assets (models, textures, sounds, shaders, language files) are only
 in the client jar, not the server jar, so the reports can't verify them. Some JSON "type"
 values in older versions were hard-coded rather than registry entries, so expect a few
 false positives there; judge each flag. 1.13 has no registries.json, so only item/block
-arguments in commands are checked there. Nothing before 1.13: for the source side of a
-legacy conversion, use the wiki's History sections (part 13).
+arguments in commands, command names and game rules are checked there. Nothing before
+1.13: those jars have no data generator, so `generate` refuses them. For the source side
+of a legacy conversion, use the wiki's History sections
+(part 13).
 
 =====================================================================
 2. VERSIONING
@@ -270,6 +300,27 @@ When to use: how advancements are written.
 Title: Data pack
 Section: whole page
 When to use: high-level overview of what can be done with datapacks.
+
+Title: Function (Java Edition)
+Section: "Macros" and "Loading and Parsing"; also "Definition" for line continuation
+When to use: function macros (1.20.2+), i.e. any line using $(...). MACRO TRAPS, from
+those sections:
+  - A macro line must start with $, and variables are written $(key), with keys made of
+    a-z, A-Z, 0-9 and _ only. Without the $, $(key) stays literal text: most commands
+    then fail to load, but text commands (say, tellraw text) silently print "$(key)".
+  - Call the function with data: `function ns:f {key:value}` or `function ns:f with
+    <block|entity|storage> <path>`. Every variable must be provided; extra keys are fine.
+  - A missing variable or an unparseable macro line means the whole function does not
+    run. Macro lines are only parsed when the function runs, so a clean load (and a clean
+    console log at load) proves nothing about them: call each macro function in game
+    with real data.
+  - Values are inserted as text: strings WITHOUT quotes (write "$(name)" where a quoted
+    string is needed), numbers without their type suffix (10b -> 10; at most 15 decimal
+    places), true/false as 1/0, lists and compounds as SNBT.
+LINE CONTINUATION (1.20.2+; not supported before): a single \ as the last non-whitespace
+character continues the command on the next line. The next line's leading and trailing
+spaces are stripped and NO space is added, so put a space before the \ wherever the
+command needs one ("execute as @a \" then "run say hi", not "execute as @a\").
 
 Title: Tutorial:Creating a data pack
 Section: "Pack min_format and max_format" (also see "Pack format")
@@ -494,8 +545,8 @@ testing multiplayer-dependent mechanics solo.
 STATICNESS WARNING FOR SECTIONS 10-12
 =====================================================================
 
-Sections 10, 11, and 12 below are a snapshot as of this session, not a live query — they
-will NOT automatically pick up anything added to the wiki after this file was written (new
+Sections 10, 11, and 12 below are a snapshot as of when this file was last updated, not a
+live query — they will NOT automatically pick up anything added to the wiki after that (new
 pack_format bumps, new registries/folders, new experimental-settings entries, etc.).
 
 Rule: if a task involves a Minecraft version, registry, or feature that is NOT found in
@@ -528,30 +579,47 @@ Format | Versions           | Key changes
 4      | 1.13–1.14.4        | Initial pack format
 5      | 1.15–1.16.1        | Added predicates
 6      | 1.16.2–1.16.5      | Custom world generation support (experimental)
-7      | 1.17–1.17.1        | /item replaced /replaceitem; loot function updates
-8      | 1.18–1.18.1        | Loot function field requirements changed
-9      | 1.18.2             | /locate command syntax restructured
-10     | 1.19–1.19.3        | Pack filters; merged /locatebiome
-12     | 1.19.4             | Damage types added; biome precipitation changed
-15     | 1.20–1.20.1        | Sign NBT restructured
+7      | 1.17–1.17.1        | /item replaced /replaceitem; min-max number ranges in loot tables
+                            | (rolls, set_damage...) need a type field; score condition
+                            | field entity -> target
+8      | 1.18–1.18.1        | set_contents and set_loot_table loot functions need a type field
+9      | 1.18.2             | /locate takes a structure or structure tag, not a structure type
+                            | (e.g. /locate village -> /locate #village)
+10     | 1.19–1.19.3        | Pack filters; merged /locatebiome; location predicate field
+                            | feature -> structure
+12     | 1.19.4             | Damage types added; biome precipitation changed; damage predicate
+                            | flags (is_projectile etc.) replaced by damage type tags
+15     | 1.20–1.20.1        | Sign NBT restructured; alternative predicate -> any_of;
+                            | placed_block/item_used_on_block/allay_drop_item_on_block trigger
+                            | fields collapsed into one location field
 18     | 1.20.2             | Function macros; namespaced effect IDs
 26     | 1.20.3–1.20.4      | Stricter text components; grass renamed
 41     | 1.20.5–1.20.6      | NBT->data components; sweeping enchantment renamed
-48     | 1.21–1.21.1        | Data-driven enchantments/paintings; folder renames
+48     | 1.21–1.21.1        | Data-driven enchantments/paintings; folder renames; attribute
+                            | modifiers use an id instead of name + UUID
                             | (this is when datapack folders went plural -> singular,
                             | e.g. loot_tables/ -> loot_table/ — see part 11)
 57     | 1.21.2–1.21.3      | Attribute ID changes; component format changes
-61     | 1.21.4             | TNT minecart/furnace field renames
-71     | 1.21.5             | Text as objects in NBT; GameTest system
+61     | 1.21.4             | TNT minecart/furnace field renames; custom_model_data component
+                            | format changed
+71     | 1.21.5             | Text as objects in NBT; GameTest system; /tellraw etc. take SNBT
+                            | text, not JSON; clickEvent/hoverEvent renamed and restructured;
+                            | ArmorItems/HandItems/body_armor_item/SaddleItem/Saddle merged into
+                            | equipment
 80     | 1.21.6             | Cloud height field; /datapack create command
 81     | 1.21.7–1.21.8      | Added music disc/sound event
 88.0   | 1.21.9–1.21.10     | Pack format now includes a minor-version component
-94.1   | 1.21.11            | Stopwatch commands; environment attributes
+94.1   | 1.21.11            | Stopwatch commands; environment attributes; every game rule renamed
 101.1  | 26.1–26.1.2        | Data-driven villager trades; world clocks
-107.1  | 26.2               | Sulfur cube system additions
-121.0  | 26.3               | /compute; /posteffect; new item components; signs don't run click events by default
+107.1  | 26.2               | Sulfur cube system additions; entity predicate format changed
+                            | (unknown fields now rejected)
+121.0  | 26.3               | /compute; /posteffect; new item components; signs don't run
+                            | click events by default; worldgen/configured_feature/ ->
+                            | worldgen/feature/ and configured_carver/ -> carver/ (the "config"
+                            | wrapper is gone; fields sit at the top level)
 129.0  | 26.4               | Validation errors fail pack load/commands; flowing fluids removed;
-                            | large_dripstone feature -> large_speleothem; /effect takes tags
+                            | large_dripstone feature TYPE -> large_speleothem (the configured
+                            | feature ID stays large_dripstone); /effect takes tags
 
 --- RESOURCE PACKS ---
 
@@ -594,57 +662,48 @@ Format | Versions           | Key changes
 104.0  | 26.4               | block/cube_top model removed; some menu lang keys locked; shader changes
 
 =====================================================================
-11. VERIFIED STATIC REFERENCE: CURRENT DATAPACK FOLDER STRUCTURE (post-1.21, singular names)
+11. VERIFIED STATIC REFERENCE: DATAPACK FOLDER STRUCTURE, CORE FOLDERS (post-1.21)
 =====================================================================
 
-Also template-broken via the MCP (see part 1, #6) — verified via a live web fetch instead.
-See the staleness warning above section 10 — if a registry a mapmaker mentions isn't
-listed here, re-verify live rather than assuming it doesn't exist.
+Only the core folders that have stayed the same since 1.21 are listed here. Mojang adds
+and renames the others often (new registries every few versions; 26.3 renamed
+worldgen/configured_feature/ -> worldgen/feature/), so for the full list of a target
+version run `mcdatagen.py folders <version>`: it reads every folder, and whether it is
+experimental, from the game itself (1.21.2 and later). If that version has no folder
+report, use Data pack § "Folder structure" on the wiki (* = experimental), checked
+against that version's changelog; for versions before 1.21, see the note at the end of
+this part.
 
 Root:
   pack.mcmeta          - metadata (the only mandatory file)
   pack.png             - display picture in the pack-selection screen
   data/<namespace>/    - one folder per namespace ("minecraft" = vanilla overrides)
 
-Inside data/<namespace>/:
+Core folders inside data/<namespace>/ (none of them experimental):
   function/            - .mcfunction files (command lists)
   structure/           - .nbt saved block structures
   tags/                - collections by type
     function/          - function tags
     <registry name>/   - tags for any registry
   advancement/
-  banner_pattern/ *
-  cat_variant/, chicken_variant/, cow_variant/, frog_variant/, pig_variant/,
-    wolf_variant/, wolf_sound_variant/, zombie_nautilus_variant/ *
-  chat_type/ *
-  damage_type/ *
-  dialog/ *
-  dimension/ *
-  dimension_type/ *
-  enchantment/, enchantment_provider/ *
-  instrument/ *
   item_modifier/
-  jukebox_song/ *
   loot_table/
-  painting_variant/ *
   predicate/
   recipe/
-  trim_material/, trim_pattern/ *
-  trial_spawner/ *
-  villager_trade/, trade_set/ *
-  worldgen/ *
-    biome/, carver/, configured_feature/, density_function/, noise/, noise_settings/,
-    placed_feature/, processor_list/, structure/, structure_set/, template_pool/,
-    world_preset/, flat_level_generator_preset/,
-    multi_noise_biome_source_parameter_list/   (every worldgen/ subfolder is experimental)
 
-(* = folder is experimental — a valid file inside marks the pack as using experimental
-settings. See part 12 for what "experimental" actually means for reload behavior.)
+Everything else (enchantments, dimensions, dialogs, mob variants, trims, villager trades,
+worldgen/ and so on) comes from `folders`. Whether a folder is experimental matters for
+reloading (part 12), and a valid file inside an experimental folder marks the pack as
+using experimental settings.
 
-Before 1.21, most of these were PLURAL (e.g. loot_tables/, advancements/, recipes/,
-functions/, predicates/, structures/, item_modifiers/) — the rename to singular happened
-at pack_format 48 (1.21). When converting a pre-1.21 pack, expect plural folder names in
-the source and singular in the target.
+Before 1.21, the core folders were PLURAL: structures/, advancements/, recipes/,
+loot_tables/, predicates/, item_modifiers/, functions/ and tags/functions/; so were the
+tag folders tags/blocks/, tags/items/, tags/entity_types/, tags/fluids/ and
+tags/game_events/. All of them became singular in 1.21 (pack_format 48). When converting
+a pre-1.21 pack, expect plural folder names in the source and singular in the target.
+For which folders exist at all in an older version, read Data pack § "History": it lists
+when each one was added (predicates 1.15, worldgen 1.16.2, item modifiers 1.17, damage
+types 1.19.4 and so on).
 
 ---------------------------------------------------------------------
 WORLD SAVE FOLDER STRUCTURE — OVERHAULED IN 26.1 (relevant to conversions)
@@ -681,18 +740,23 @@ Source: Commands/reload and Data_pack#Experimental_Settings (via a live web fetc
 is template-broken via the MCP, see part 1, #6). Quoted verbatim where noted.
 
 RELOADS CLEANLY via /reload (these are "static registries"): tags, loot tables, recipes,
-advancements, item modifiers, predicates, functions, structure templates.
+advancements, item modifiers, predicates, functions, structure templates. The general
+rule (Commands/reload): whatever the game does not mark experimental reloads, so newer
+non-experimental folders do too (26.3 and 26.4 also have slot_source/,
+context_int_provider/ and context_float_provider/). `folders <version>` shows which is
+which.
 
 DOES NOT reload via /reload — requires exiting and rejoining the world (singleplayer) or a
-full server reboot (multiplayer): everything marked with an asterisk (*) in the folder
-structure in part 11. These use "dynamic registries" internally. Per the wiki, verbatim:
+full server reboot (multiplayer): every folder the game marks experimental (`folders
+<version>`, or * in the wiki's folder tree; see part 11). These use "dynamic registries"
+internally. Per the wiki, verbatim:
   "Internally, most experimental settings use dynamic registries (as opposed to static
   registries). This means any changes regarding these features cannot be loaded using the
   /reload command: the world must be exited and reopened (singleplayer), or the server
   rebooted (multiplayer) for the changes to take effect."
 This is exactly why custom enchantments, custom dimensions, custom trims/banner
 patterns/instruments/mob variants, dialogs, trial spawner configs, villager trades, and
-ALL worldgen/ content need a restart, not just /reload — they're all asterisked in part 11.
+ALL worldgen/ content need a restart, not just /reload — they're all experimental.
 
 NUANCE — the same concept can sometimes be implemented two ways with different reload
 behavior: e.g. defining a custom instrument via the `instrument/` folder counts as
@@ -742,6 +806,12 @@ alone is unreliable, and proactively ask them to describe the intended mechanic 
 language for anything beyond a simple single-fire command sequence. Use extraction to
 cross-check their explanation, not as a standalone source of truth.
 
+THE 1.13 BREAK. Anything from before 1.13 has to cross the biggest change in the
+supported range: The Flattening replaced numeric IDs and data values with named IDs,
+and the command system was overhauled. Before converting pre-1.13 commands, read
+"The Flattening (Java Edition)" and "Java Edition 1.13" § Changes → Command format,
+then each affected command's History section for the details.
+
 CONVERTED IDS AND SELECTORS ARE THE #1 SILENT BREAKAGE. Every entity type, block id, item
 id, and registry key in the source has to be re-verified against the CURRENT registry, not
 just the obvious renames. An old pack carries a mix of vintages, and an id valid at the
@@ -750,10 +820,15 @@ the pack just loads and no-ops (see the potion -> splash_potion/lingering_potion
 part 5, and the drift warning there). Consequence: a conversion is NOT finished when it
 loads cleanly. Loading clean only proves the JSON/folders parse; selector/type/data-path
 mismatches surface ONLY at runtime. Run `mcdatagen.py check` on the converted pack first
-(part 1c): it catches the ID half of this before the pack is ever loaded. Then close the
-loop with an actual in-game smoke test of
-each converted mechanic (throw the potion, trigger the trap), or at minimum tell the
-mapmaker plainly that you have not run it and which behaviors still need that check.
+(part 1c): it catches the ID half of this, plus removed commands and renamed game rules,
+before the pack is ever loaded. After loading the pack, and before the smoke test, check
+the console log for errors naming the pack's functions or files (in singleplayer, the
+launcher's game output; either way, `logs/latest.log`). A function with a syntax error
+is skipped without any in-game message. Macro lines (starting with $) are only parsed
+when the function runs, so call each macro function with real data. Then close the loop
+with an actual in-game smoke test of each converted mechanic (throw the potion, trigger
+the trap), or at minimum tell the mapmaker plainly that you have not run it and which
+behaviors still need that check.
 
 Extracting command block logic from a pre-1.12 world save (NBT/Anvil format):
   - Command block text lives in per-chunk block-entity NBT data ("Command" string tag)
