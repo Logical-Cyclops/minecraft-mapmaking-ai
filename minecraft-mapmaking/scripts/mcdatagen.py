@@ -48,7 +48,7 @@ from pathlib import Path
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 UA = {"User-Agent": "minecraft-mapmaking-skill/1 (mcdatagen.py)"}
 KEEP_REPORTS = ("registries.json", "blocks.json", "commands.json", "datapack.json",
-                "items.json", "json-rpc-api-schema.json")
+                "items.json", "json-rpc-api-schema.json", "loot_context_requirements.json")
 VANILLA = "vanilla_data.json.gz"   # the jar's data/**/*.json, keyed by path after data/
 
 
@@ -732,6 +732,14 @@ def cmd_lookup(version, ident):
     b = rep.blocks().get(i)
     if b and b.get("properties"):
         print("block states: " + "; ".join(f"{k}={'|'.join(v)}" for k, v in b["properties"].items()))
+    if f"registry minecraft:context_key_set" in hits:
+        ctx = (rep.load("loot_context_requirements.json") or {}).get(i)
+        if isinstance(ctx, dict):
+            fmt = lambda k: ", ".join(x.replace("minecraft:", "") for x in ctx.get(k, [])) or "none"
+            print(f"loot context: allowed {fmt('allowed')}; required {fmt('required')}")
+        else:
+            print("loot context values: not in these reports (the report starts in 26.4; 26.4 "
+                  "reports made before mcdatagen kept it need regenerating, so ask first)")
     comp = rep.item_components().get(i)
     if comp:
         print("default item components: " + json.dumps(comp)[:1500])
@@ -782,11 +790,15 @@ def cmd_command(version, name, depth=6):
         if n["type"] == "literal":
             return key
         # Up to 26.3: "parser": "minecraft:entity". From 26.4: "argument": {"type": ...}.
-        p = n.get("parser") or (n.get("argument") or {}).get("type")
+        arg = n.get("argument") if isinstance(n.get("argument"), dict) else {}
+        p = n.get("parser") or arg.get("type")
         if not isinstance(p, str):
             unknown.append(key)
             p = "?"
-        return f"<{key}:{p.replace('minecraft:', '').replace('brigadier:', '')}>"
+        # 26.4+: loot-related arguments name the loot context they run in
+        ctx = arg.get("context")
+        ctx = f" @{ctx.replace('minecraft:', '')}" if isinstance(ctx, str) else ""
+        return f"<{key}:{p.replace('minecraft:', '').replace('brigadier:', '')}{ctx}>"
 
     def walk(n, parts, d):
         if len(lines) > 300:

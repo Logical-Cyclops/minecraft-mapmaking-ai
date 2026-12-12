@@ -158,12 +158,12 @@ into every server.jar since 1.13, lists exactly what a version contains. `mcdata
 runs it once per version, caches the reports in `~/minecraft-mapmaking-data/reports/`, and
 searches them.
 
-- **Before calling a pack done** (always after a conversion), run
-  `mcdatagen.py check <version> <pack folder>` and fix or explain every flagged ID,
-  command or game rule. While writing, use `lookup` (does this ID exist, and where),
-  `block` (state properties), `command` (syntax tree), `registry`, `folders`
-  (data-pack folders and which are experimental, from 1.21.2), and `example` /
-  `examples` (vanilla data files exactly as that version ships them).
+- **Before calling a pack done** (always after a conversion), run `mcdatagen.py check
+  <version> <pack folder>` and fix or explain every flagged ID, command or game rule.
+  While writing, use `lookup` (does this ID exist, and where), `block` (state properties),
+  `command` (syntax tree; from 26.4 also the loot context of each loot argument),
+  `registry`, `folders` (data-pack folders and which are experimental, from 1.21.2), and
+  `example` / `examples` (vanilla data files exactly as that version ships them).
 - **No reports for that version yet:** run `generate <version>` without `--yes` first. It
   prints what's needed: a 30–60 MB server.jar download from Mojang, deleted afterwards, and
   a specific Java version. Ask the user, then re-run with `--yes`. If Java is missing or too

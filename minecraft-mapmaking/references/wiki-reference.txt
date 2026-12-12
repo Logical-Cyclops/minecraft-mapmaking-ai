@@ -178,6 +178,7 @@ and caches the reports in ~/minecraft-mapmaking-data/reports/<version>/:
                          report that replaced items.json in 26.1
   datapack.json          the data-pack folders and which are experimental; from 1.21.2
   json-rpc-api-schema.json   the Minecraft Server Management Protocol schema; from 1.21.9
+  loot_context_requirements.json   what each loot context allows and requires; from 26.4
   data_index.json        IDs of the vanilla data files inside the jar (loot tables,
                          recipes, tags, enchantments, worldgen...), made by the script
   vanilla_data.json.gz   the contents of those vanilla JSON files (about 0.3 MB), made by
@@ -207,6 +208,15 @@ Macro lines (starting with $) are skipped for command and game rule checks, sinc
 text is only known when the function runs; instead it warns about likely macro mistakes:
 a line using $(...) that doesn't start with $ (sometimes intended, e.g. literal text in
 say), an unclosed $(, and keys with characters other than a-z, A-Z, 0-9 and _.
+
+LOOT CONTEXTS (26.4+): 26.4 made loot context checking strict. A loot table, predicate or
+item modifier that uses a value its context doesn't provide (e.g. `tool` in a chest loot
+table) now stops the pack loading or the command compiling. A loot table's "type" names
+its context; it must exist in the target version (26.4 split minecraft:command into
+command_predicate and command_modifier) and should match how the table is used.
+`command <ver> <name>` shows the context each loot argument runs in (e.g. `loot give ...
+loot <loot_table:loot_table @chest>`), and `lookup <ver> <context>` lists what that
+context allows and requires.
 
 VANILLA EXAMPLES: example <ver> <path> prints a vanilla data file exactly as that version
 ships it (e.g. `example 26.4 worldgen/feature/large_dripstone`; data/, minecraft/ and
