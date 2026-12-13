@@ -22,23 +22,27 @@ beginner who wants a datapack generated from one vague sentence. Match that:
 work from what they already have, be precise about versions and syntax, and
 surface the real constraints instead of guessing past them.
 
-## Before anything else: the offline-data check
+## Before anything else: the startup check
 
 At the start of every session that uses this skill, run
 `python scripts/wikizim.py status` (the script is in this skill's folder; use `python3`
-where `python` isn't Python 3). It reports what's installed in `~/minecraft-mapmaking-data/`
-and what to offer. It also limits the check for a newer offline wiki to once per calendar
-day by itself, so don't add checks of your own.
+where `python` isn't Python 3). It checks Python first, then the offline wiki, and says
+what to ask the user. It limits the check for a newer offline wiki to once per calendar day
+by itself, so don't add checks of your own.
 
-- **It lists offers:** ask the user about all of them in one message (mention that the
-  snapshot is about 2 GB) and run the commands only on a yes. On a no, run the `decline`
-  or `skip-update` command it names, so they aren't asked again.
-- **It says the user declined:** don't mention the offline wiki unless they bring it up.
-- **No Python 3.11+** (neither `python` nor `python3` works, or `status` says TOO OLD):
-  tell the user the offline wiki needs Python 3.11+ (python.org). If they don't want it,
-  record that by writing `{"offline_wiki": {"declined": "<YYYY-MM-DD>"}}` to
-  `~/minecraft-mapmaking-data/state.json` (create the folder if needed). Without Python,
-  read that file yourself: a `declined` date there means don't offer.
+- **It prints `ASK THE USER`:** ask everything listed in one message, worded as in the
+  reference's part 1b ("STARTUP MESSAGE"), and run the commands it names only on a yes. On
+  a no, run the command it names for that question (`decline-python`, `decline` or
+  `skip-update`); each silences only its own question.
+- **It prints `READY`**, or says something was declined: go straight to the task, and don't
+  bring a declined question up unless the user does.
+- **No Python at all** (neither `python` nor `python3` runs: e.g. "command not found", "not
+  recognized", or Windows' message pointing to the Microsoft Store): ask part 1b's Python
+  question yourself (the offline wiki question comes from `status` once Python works). If
+  the user says no, record it by writing `{"python": {"declined": "<YYYY-MM-DD>"}}` to
+  `state.json` in the data folder (`MINECRAFT_MAPMAKING_DATA` if set, otherwise
+  `minecraft-mapmaking-data` in the home folder; create it if needed). Without Python,
+  read that file yourself: a `declined` date there means don't ask again.
 
 Then the task. If the skill was invoked without one, or the request doesn't say what to do,
 ask what they want to do before reading anything. Once the task is known, read only the
@@ -61,17 +65,18 @@ knowledge is likely stale. In priority order:
    folder structure, `/reload` vs. restart behavior). Read it whenever you need
    to look something up; it tells you *which* wiki page and section answers a
    given question.
-3. **Fetch the wiki** when you need detail the reference only points at:
-   the **offline snapshot first** when one is installed and covers the target
-   version (see "Offline wiki snapshot"), otherwise the live wiki via the
-   `minecraft-wiki` MCP tools (and your harness's web-fetch tool — `WebFetch`
-   in Claude Code — for template-heavy content, see below). Prefer either over
-   answering datapack/format questions from memory.
+3. **Read the wiki** when you need detail the reference only points at: the
+   **offline snapshot first** when one is installed and covers the target version
+   (see "Offline wiki snapshot"), otherwise the live wiki through
+   `scripts/mcwiki.py`. If the script can't run, use a Minecraft Wiki MCP if one is
+   installed, and your harness's web-fetch tool otherwise; if the live wiki can't be
+   reached, ask the user (see "Reading the wiki"). Prefer any of them over answering
+   datapack/format questions from memory.
 4. **Check IDs against the game's own lists** (see "Verifying IDs with the data
    generator") before calling a pack done.
 
-**Which source wins.** The wiki can lag behind a release or simply be wrong, even in
-its technical tables. So:
+**Which source wins.** The wiki can lag behind freshly released versions or contain
+mistakes, even in its technical tables. So:
 
 - **Names and existence** (IDs, data-pack folders, commands and their syntax tree,
   game rules, `pack_format`): the game's own reports via `mcdatagen.py`, when they
@@ -86,35 +91,47 @@ its technical tables. So:
   The in-game test is the final judge. Reading the game's code is a last resort for a
   real dispute, not a routine step.
 
-## Using the minecraft-wiki MCP (and when a web fetch is required instead)
+## Reading the wiki (`scripts/mcwiki.py` and `scripts/wikizim.py`)
 
-The MCP tools take page **titles**, not URLs, and have no `#fragment` support.
-The standard lookup is:
+`mcwiki.py` reads the live wiki through the wiki's own MediaWiki API, so the tables,
+folder trees and History sections that templates build come through intact. `wikizim.py`
+reads the offline snapshot. Both take the same commands and print the same format:
 
-1. `minecraft_wiki_get_page(title)` → returns the lead section plus a numbered
-   list of the page's sections. Never guess a section index blind.
-2. `minecraft_wiki_get_section(title, index)` → pull the specific section the
-   reference named. Use `minecraft_wiki_search(query)` only when unsure of the
-   exact title.
-3. For discovering things not named in the reference, browse
-   `minecraft_wiki_get_category_members("Data_packs")` and
-   `("Java Edition technical")` (primary nets), or the smaller
-   `Resource_packs` / `Sounds` / `Textures` / `Font` categories.
+1. `page "<Title>"` → the lead plus a numbered list of the page's sections. Never guess a
+   section blind.
+2. `section "<Title>" "<Section name>"` → the section the reference named (prefer names;
+   the numbers are each script's own). `full "<Title>"` for short pages.
+3. `suggest` when unsure of a title, `search` for words inside pages. Category names are
+   exact and often plural: `suggest "Category:Data pack"` finds them. `category`,
+   `categories` and `redirect` round it out.
+4. Long output comes in pieces of up to 8,000 characters, cut at line breaks; the note at
+   the end gives the `--offset` to continue from.
 
-**Template-broken content — use your web-fetch tool, not the MCP.** The MCP parses raw
-wikitext and cannot render MediaWiki template/Lua macros, so a lot of the
-highest-value structured content comes back as a dead `[[:Template:...]]` stub,
-a `Lua error: mw.text.jsonDecode` + base64 garbage, or blank tree entries. This
-is confirmed broken for: any `Template:`-namespace page, navboxes, `{{HistoryTable}}`
-(version-history changelogs), and the `{{File}}` / `{{Datapackdirectory}}` /
-`{{Datapackformat}}` templates (folder trees, the `pack_format` table). When you
-see any of those signatures, **retry with your web-fetch tool on
-`https://minecraft.wiki/w/<Title>`** — it reads MediaWiki's already-rendered
-HTML and works. Some harnesses summarize a fetched page through a smaller model
-rather than returning it verbatim, so for a large/critical table, spot-check
-2–3 values against a dedicated page (e.g. a specific version's infobox) rather
-than trusting one big fetch blind.
-Part 1 of the reference file has the full detail.
+**Live only** (`mcwiki.py`): `changes "<Title>" <rev or date>` shows what changed on a page
+since a revision; with the `rev N` from an offline result, that's what changed since the
+snapshot. `--at YYYY-MM-DD` reads a page as it was on a date. `search` accepts
+`insource:"exact text"`, `intitle:` and `incategory:`. Part 1 of the reference has the
+details and caveats.
+
+**When the script can't run** (`PYTHON TOO OLD`, or no Python), use a Minecraft Wiki MCP
+if one is installed, for the rest of the session: the same page-then-section workflow,
+with section indices from the page's list. An MCP that converts raw wikitext can't expand
+templates, so tables, navboxes, History sections and folder trees come back as a dead
+`[[:Template:...]]` stub, a `Lua error: mw.text.jsonDecode` plus base64, or blank entries.
+When you see one, or there's no MCP, use your web-fetch tool (`WebFetch` in Claude Code) on
+`https://minecraft.wiki/w/<Title>`. Some harnesses summarize a fetched page through a
+smaller model, so for a large or critical table, spot-check 2–3 values against a dedicated
+page (e.g. a specific version's infobox).
+
+**When the live wiki can't be reached** (`LIVE WIKI UNREACHABLE`: no connection, or the
+wiki answered with an error or a page that isn't data), don't switch on your own; an MCP
+uses the same API and would likely fail too. Tell the user and ask which they'd like: a
+web fetch for the rest of the session (pages can come back summarized), waiting to try
+the live wiki again when they say so, or, if the offline wiki is installed, carrying on
+with it alone and saying which details couldn't be confirmed for their version.
+`WIKI API ERROR` is different: the wiki answered, so the title or revision is the problem;
+check it with `suggest`. A failure isn't remembered: the next session tries the script
+again.
 
 ## Target version
 
@@ -142,13 +159,11 @@ it covers the task's version:
 3. Offline with a snapshot that's too old: use it, but tell the user which facts couldn't
    be verified for their version. Never guess silently.
 
-The commands mirror the MCP: `page "<Title>"` (lead plus numbered sections),
-`section "<Title>" "<Section name>"` (prefer names; the numbering is the script's own),
-`full`, `suggest` (titles), `search` (full text) and `category`. Each result starts with
-`[offline snapshot DATE | page last edited DATE | rev N]`; mention the snapshot date when an
-answer rests on it. A page missing from the snapshot means it's new or renamed since, never
-that it doesn't exist: try `suggest`, then the live wiki. Part 1b of the reference has the
-details.
+The commands are the same as `mcwiki.py`'s (see "Reading the wiki"). Each result starts
+with `[offline snapshot DATE | page last edited DATE | rev N]`; mention the snapshot date
+when an answer rests on it, and use `mcwiki.py changes "<Title>" <N>` to see what changed
+since. A page missing from the snapshot means it's new or renamed since, never that it
+doesn't exist: try `suggest`, then the live wiki. Part 1b of the reference has the details.
 
 ## Verifying IDs with the data generator (`scripts/mcdatagen.py`)
 
@@ -200,8 +215,8 @@ Two rules:
   `mcdatagen.py folders <version>` (the reference lists only the core folders).
 - **Staleness guard:** if the task targets a Minecraft version, registry, or
   feature that is **not present** in the static tables, treat that absence as a
-  signal to re-verify live via web fetch (`Pack_format`, `Data_pack`,
-  `Tutorial:Creating_a_data_pack`, `Commands/reload`) — do not extrapolate past
+  signal to re-verify on the live wiki with `mcwiki.py` (`Pack format`, `Data pack`,
+  `Tutorial:Creating a data pack`, `Commands/reload`) — do not extrapolate past
   the edge of the tables, and do not assume a missing item doesn't exist.
 - **Exact numbers from Mojang:** `mcdatagen.py list` shows the data and resource
   `pack_format` of every version with generated reports, read from that version's
@@ -224,12 +239,18 @@ iteration.
 requests for anything older — state it as a deliberate product boundary, not a
 technical impossibility.
 
-For understanding how any feature's format evolved, read the "History" section
-of the concept's wiki page: **from the offline snapshot** when one is installed
-(old History entries don't change), otherwise **web-fetch the page** (the MCP
-can't render those). No
-feature predates its own introduction — loot tables 1.9, functions 1.12, formal
-data packs 1.13 — so don't look for history before a feature existed.
+For understanding how any feature's format evolved, read the "History" section of the
+concept's wiki page: **from the offline snapshot** when one is installed (old History
+entries don't change), otherwise live with `mcwiki.py`. No feature predates its own
+introduction — loot tables 1.9, functions 1.12, formal data packs 1.13 — so don't look for
+history before a feature existed.
+
+History sections list *what* changed. For the full syntax an old version had, read the
+page as it was while that version was current: `mcwiki.py section "Commands" "execute"
+--at 2015-12-31` gives 1.8's `/execute`, `detect` form included. Old pages are drawn with
+today's templates, so some template-built parts can show errors, and titles change over
+time (`Commands/execute` was a section of `Commands` back then); the script says when a
+page didn't exist yet.
 
 Confidence gradient:
 
@@ -289,9 +310,9 @@ and designed to work best with the English wiki, not the editions in other langu
 This skill is meant to run anywhere. Anything you write, install, or shell out
 to must work identically on Windows, macOS, and Linux — no OS-specific commands
 or assumptions about a particular package manager. Everything the skill relies
-on (the minecraft-wiki MCP, a web-fetch tool, the offline snapshot, the data
-generator, reading the user's project files) should degrade gracefully if
-unavailable: say what's missing and continue with what you have rather than
-failing silently. The bundled scripts need Python 3.11+. With no network, the
-offline snapshot is the fallback for every wiki lookup, and cached generator
+on (the bundled scripts, a Minecraft Wiki MCP, a web-fetch tool, the offline snapshot,
+the data generator, reading the user's project files) should degrade gracefully if
+unavailable: say what's missing and continue with what you have rather than failing
+silently. The bundled scripts need Python 3.11+; `mcwiki.py` needs nothing else. With no
+network, the offline snapshot is the fallback for every wiki lookup, and cached generator
 reports still work.

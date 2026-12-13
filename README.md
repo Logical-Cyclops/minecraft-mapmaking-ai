@@ -2,31 +2,35 @@
 
 An LLM skill file that turns your AI agent into a Minecraft Java
 Edition mapmaking assistant. It instructs your agent
-where in the Minecraft Wiki it's supposed to search for mapmaker-related information, and to prioritize reading the game's own data over the wiki for names and file formats (IDs, commands, folders and so on) when the optional ID checker below is set up, since the wiki can lag behind a release or simply be wrong. That way it assists with a mapmaking dev task as efficiently and as competently as possible, free of hallucination and syntax errors.
+where in the Minecraft Wiki it's supposed to search for mapmaker-related information, and to prioritize reading the game's own data over the wiki for names and file formats (IDs, commands, folders and so on) when the optional ID checker below is set up, since the wiki can lag behind freshly released versions or contain mistakes. That way it assists with a mapmaking dev task as efficiently and as competently as possible, free of hallucination and syntax errors.
 
-It's meant to work in tandem with this MCP: https://github.com/L3-N0X/Minecraft-Wiki-MCP
+It comes with three scripts in `minecraft-mapmaking/scripts/`:
 
-Two optional extras come bundled in `minecraft-mapmaking/scripts/`: an **offline copy of the
-wiki** (Kiwix's snapshot of the English Minecraft Wiki, which also has the tables and
-changelogs the MCP can't render), and an **ID checker** that runs Minecraft's own data
-generator so the agent can confirm every block, item and entity ID, command and game rule
-in your pack exists in your target version, and look at that version's own vanilla data
-files as examples.
+- a **wiki reader** that reads the live Minecraft Wiki in full through the wiki's public
+  MediaWiki API (https://minecraft.wiki/api.php; the interface the wiki provides for tools,
+  rather than scraping its pages), including the tables, folder trees and version histories
+  that a plain web fetch tends to summarize or garble;
+- an optional **offline copy of the wiki** (Kiwix's snapshot of the English Minecraft Wiki,
+  the wiki's own recommended way to use it offline);
+- an optional **ID checker** that runs Minecraft's own data generator so the agent can
+  confirm every block, item and entity ID, command and game rule in your pack exists in
+  your target version, and look at that version's own vanilla data files as examples.
 
 ## How to install
 
-1. Ensure you have an LLM harness (such as Claude Code, Opencode, Kimi Code, etc.) with agent-skill and Model Context Protocol capability installed in your command line interface (aka terminal).
+1. Ensure you have an LLM harness (such as Claude Code, Opencode, Kimi Code, etc.) with agent-skill capability and the ability to run terminal commands, whether you use it in your terminal or through an IDE.
 
-2. Have your harness connect to this MCP:
-   https://github.com/L3-N0X/Minecraft-Wiki-MCP
+2. Have Python 3.11 or newer installed. The scripts run on it.
 
 3. Have your harness copy the `minecraft-mapmaking/` folder from this repo (it contains `SKILL.md`, `references/` and `scripts/`) into its skills directory.
 
-4. Verify that your harness can reach the wiki MCP and that the `minecraft-mapmaking` skill is installed.
+4. Verify that the `minecraft-mapmaking` skill is installed and that your harness can run Python.
 
-5. Optional, for the offline wiki and the ID checker: have Python 3.11 or newer installed. The ID checker also needs Java to run the game's data generator; the agent tells you which version your target Minecraft version needs (e.g. Java 25 for 26.3).
+5. Optional, for the ID checker: when it's first needed, the agent tells you which Java version is needed to run the game's data generator for your target Minecraft version (e.g. Java 25 for 26.3).
 
-The first time the skill runs in a session, the agent checks for these extras and asks before downloading anything: the offline wiki is about 2 GB, plus about 25 MB for the library that reads it. If you say no, it remembers and stops asking. When you have the offline wiki, it checks for a newer one at most once a day. Everything it downloads goes into one folder, `minecraft-mapmaking-data` in your home directory.
+If your harness can't run terminal commands, the skill still works, but with less capability: it reads the wiki through a Minecraft Wiki MCP if you have one installed, such as this one: https://github.com/L3-N0X/Minecraft-Wiki-MCP, otherwise by fetching pages, and the offline wiki and ID checker won't be available.
+
+The first time the skill runs, the agent asks whether you'd like the offline wiki (about 2 GB, plus about 25 MB for the library that reads it), and asks about Python too if it's missing. Each is a separate question, and if you say no to one, it remembers and stops asking about it. When you have the offline wiki, it checks for a newer one at most once a day and offers to swap it in. Everything the skill saves goes into one folder, `minecraft-mapmaking-data` in your home directory.
 
 After completing those steps, you are ready to begin having your LLM agent augment your mapmaking workflow. You should find yourself fixing and shipping features meaningfully faster than what you could do otherwise by hand.
 
@@ -61,10 +65,13 @@ https://www.youtube.com/playlist?list=PLDro7Rr0m9_I
 - Read the actual project you already have and scaffold new content from it,
   rather than inventing structure from scratch.
 
+- Read the live wiki in full and word for word, including the `pack_format` table, folder
+  trees and History changelogs, with nothing summarized.
+
 - Work from an offline copy of the wiki: complete and word for word, including the
   `pack_format` table, folder trees and History changelogs, and usable with no internet.
-  It knows which Minecraft versions the copy covers and goes to the live wiki for
-  anything newer.
+  Once the copy is downloaded, it will know which Minecraft versions it covers and go to the
+  live wiki for anything newer.
 
 - Check every ID, command and game rule in a pack against the game's own lists for your
   target version before calling it done, catching renamed or split IDs (like
@@ -87,7 +94,7 @@ https://www.youtube.com/playlist?list=PLDro7Rr0m9_I
   game's own data when the ID checker is set up, otherwise on the wiki) rather than trust
   the snapshot blindly.
 
-- Even with the MCP, skill file, and the wiki reference snapshot file
+- Even with the skill file, its scripts, and the wiki reference snapshot file
   combined, the agent may still make minor logical mistakes or miss some things
   due to edge cases. The likelihood of this occurring increases the more it
   does at once autonomously. So keep the scope limited where practical, and
@@ -116,6 +123,10 @@ https://www.youtube.com/playlist?list=PLDro7Rr0m9_I
   can extract command text automatically, but for anything beyond simple
   single-fire sequences you'll be asked to describe the intended mechanic in plain
   language so the behavior can be reconstructed reliably.
+
+- For old command syntax, the agent can read wiki pages as they were back when that version
+  was current (e.g. the Commands page from late 2015 for 1.8's `/execute`), not just the
+  change lists in today's History sections.
 
 ## Which Claude model - or its competitor equivalents - to use
 
@@ -163,9 +174,11 @@ around it. Rough guide for mapmaking work specifically:
 
 ## Disclaimers
 
-- I cannot attest to whether this skill file will deliver good results on all LLM models and harnesses. Claude and its accompanying Claude Code harness were the only ones I have tried this on, so your mileage will vary with other models and harnesses.
+- I cannot attest to whether this skill file will deliver good results on all LLM models and harnesses. Claude, Gemini, and their accompanying harnesses (Claude Code, Antigravity) were the only ones I have tried and tested this on, so your mileage will vary with other models and harnesses.
 
-- I am not the creator of the Minecraft Wiki Model Context Protocol that I link to in this repo. So I cannot answer any technically detailed questions about it or give any support of any kind that pertains to it.
+- I am not the creator of the Minecraft Wiki MCP that I link to in this repo (https://github.com/L3-N0X/Minecraft-Wiki-MCP). I had no part in contributing towards it; therefore, I cannot answer any technically detailed questions regarding it or give any support of any kind that pertains to it. As far as I could tell, it was made by hand (or at least mostly). The bundled scripts, on the other hand, were written entirely by an LLM (Claude Code) under my guidance.
+
+  The scripts' commands and page-then-section way of reading are modelled on that MCP, which this skill was originally built to work alongside. The bundled wiki reader now takes its place for the purposes of this skill file: it reads the wiki's finished pages, so the tables, folder trees and version histories that templates build come through intact (the MCP reads the raw page source, where those come back broken), it can show what changed on a page and read a page as it was on a past date, and it needs nothing installed beyond Python. If you'd rather trust the MCP over the scripts, you are welcome to: install it and tell your agent to use it instead. It's also still a good option for harnesses that can't run terminal commands.
 
 - No support will be given for any issues you may run into as a result of using this skill. Use this at your own risk.
 
@@ -173,9 +186,9 @@ around it. Rough guide for mapmaking work specifically:
 
 - If you are going to make a better or more comprehensive version of this skill using the skill file as a scaffold, please be sure to credit this as a resource you have used that aided you in crafting it.
 
-- Claude Code was used to write most of this README file, the skill file itself and the bundled scripts under my guidance.
+- Claude Code was used to write most of this README file and the skill file itself under my guidance.
 
-- Given that the effectiveness of this tool relies on the LLM reading the Minecraft Wiki, which is licensed under Creative Commons BY-NC-SA 3.0 and written by volunteers who are not compensated for their time or contributions, you are advised not to use this for commercial purposes.
+- Given that the effectiveness of this tool partially relies on the LLM reading the Minecraft Wiki, which is licensed under Creative Commons BY-NC-SA 3.0 and written by volunteers who are not compensated for their time or contributions, you are advised not to use this for commercial purposes.
 
 ## License
 
@@ -183,6 +196,6 @@ around it. Rough guide for mapmaking work specifically:
   Wiki and is licensed CC BY-NC-SA 4.0 (see `references/LICENSE`): credit it, don't use it
   commercially, and share any version you redistribute under the same terms.
 
-- `minecraft-mapmaking/scripts/` (`wikizim.py` and `mcdatagen.py`) is licensed
+- `minecraft-mapmaking/scripts/` (`mcwiki.py`, `wikizim.py` and `mcdatagen.py`) is licensed
   GPL-3.0-or-later (see `scripts/LICENSE`). `wikizim.py` uses libzim, which is also
   GPL-3.0-or-later.

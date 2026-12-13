@@ -23,29 +23,49 @@ This file should work identically on Windows/Mac/Linux — no OS-specific comman
 in this file or in anything it leads to.)
 
 =====================================================================
-1. HOW TO USE THIS FILE WITH THE minecraft-wiki MCP (AND WHEN TO USE A WEB FETCH INSTEAD)
+1. HOW TO READ THE WIKI WITH THIS FILE (mcwiki.py, wikizim.py, OR A FALLBACK)
 =====================================================================
 
-This list is written for the minecraft_wiki_* MCP tools, not for a browser. Those tools
-take page TITLES, not URLs, and have no concept of a "#fragment" anchor.
+This list names pages by TITLE and sections by NAME. Read them, in this order of preference:
+  - the offline snapshot through scripts/wikizim.py (part 1b), when one is installed and
+    covers the target version;
+  - otherwise the live wiki through scripts/mcwiki.py, which reads the wiki's own MediaWiki
+    API (https://minecraft.wiki/api.php) and needs nothing but Python 3.11+;
+  - if the script can't run (no Python 3.11+), a Minecraft Wiki MCP if one is installed,
+    for the rest of the session (#7), and your harness's web-fetch tool otherwise (#8);
+  - if the live wiki can't be reached (mcwiki.py prints LIVE WIKI UNREACHABLE), ask the
+    user (#10). Don't switch to an MCP: it uses the same API and would likely fail too.
+Both scripts take the same commands and print the same text format (tables become
+"| a | b |" rows, lists become indented "- " items, nested table rows are indented):
+     page "<Title>"                         lead + numbered section list, with sizes
+     section "<Title>" "<Section name>"     one section with its subsections
+     full "<Title>"                         the whole page
+     suggest "<query>" [N]                  titles, like a search box
+     search "<query>" [N]                   words inside pages
+     category "<Name>"                      pages + subcategories in a category
+     categories "<Title>"                   the categories a page is in
+     redirect "<Title>"                     where a title leads
+  Long output from full and section comes in pieces of up to 8000 characters, cut at line
+  breaks; the note at the end gives the --offset to continue from. Redirects are followed
+  automatically and shown in the header.
 
-1. Call minecraft_wiki_get_page(title) first. It returns the lead section plus a numbered
-   list of every section on the page. Never guess a section index blind.
-2. If an entry below names a Section, find that section's title in the list you just got
-   back, then call minecraft_wiki_get_section(title, index) to pull just that part.
-3. If an entry says "whole page", the page is short/undivided enough that
-   include_all_content=true on get_page is fine.
-4. Use minecraft_wiki_search(query) only when unsure of the exact title — it's keyword
-   search, noisy for anything but a short item/concept name.
-5. FALLBACK DISCOVERY NETS (for anything not named in this file): browse
-   minecraft_wiki_get_category_members() on these categories —
-     - "Data_packs" — every data-driven JSON definition page (advancement, block predicate,
+1. Run `page` first. It returns the lead plus a numbered list of every section. Never guess
+   a section blind.
+2. If an entry below names a Section, pass that section's NAME to `section`. Names work the
+   same in both scripts; the numbers are each script's own.
+3. If an entry says "whole page", `full` is fine.
+4. Use `suggest` when unsure of the exact title and `search` for words inside pages (noisy
+   for anything but a short item/concept name). Category names are exact and often plural:
+   `suggest "Category:Data pack"` lists "Category:Data packs" and "Category:Data pack tags".
+5. FALLBACK DISCOVERY NETS (for anything not named in this file): browse these categories
+   with `category`:
+     - "Data packs" — every data-driven JSON definition page (advancement, block predicate,
        damage type, density function, dialog, banner pattern, etc.)
      - "Java Edition technical" — file formats, protocol, NBT, ticks, server internals
-     - "Resource_packs" — smaller, resource-pack-specific (24 members)
+     - "Resource packs" — smaller, resource-pack-specific
      - "Sounds", "Textures", "Font" — smaller still; hold pages the two big categories miss
        (the pages titled `Sound`, `Textures`, `Font` themselves live in these, not in
-       Resource_packs)
+       Resource packs)
    Do NOT browse "Commands" or "Tutorials" or "Server" for general discovery:
      - "Commands" members are individual command subpages (Commands/ability, etc.) — fine
        for looking up one command's exact syntax, useless for general browsing.
@@ -53,92 +73,205 @@ take page TITLES, not URLs, and have no concept of a "#fragment" anchor.
        survival/building/redstone tutorials — use it only to confirm a specific known
        title, never to browse for gaps.
      - "Server" is polluted with unrelated fan/community-server pages — skip entirely.
-6. TEMPLATE-BROKEN CONTENT — use your web-fetch tool instead of the MCP tools
-   (`WebFetch` in Claude Code; whatever your harness calls its URL-fetching tool):
+6. LIVE ONLY (mcwiki.py; a snapshot is frozen, so wikizim.py can't do these):
+   - `changes "<Title>" <rev N or YYYY-MM-DD>`: the edit summaries since that revision, then
+     the changed lines of the page SOURCE ("- old" / "+ new", with [-removed-] and
+     {+added+} marking the exact words). Main use: an offline result's header gives
+     "rev N"; `changes` with that N shows what changed since the snapshot without
+     rereading the whole page. The diff is raw wikitext (template-built parts show as
+     {{...}} markup), so use it to find WHAT changed, then read that section live.
+   - `--at YYYY-MM-DD` on page/section/full: the page as it was on that date. Use it in
+     legacy conversions for the full syntax an old version had, which History sections only
+     summarize: `section "Commands" "execute" --at 2015-12-31` gives 1.8's /execute,
+     including its `detect` form. Pick a date from while that version was current (the
+     "Java Edition <version>" page has its release date). Old revisions are drawn with
+     today's templates, so template-built parts can show errors; prose and command syntax
+     usually survive. Titles change over time: "Commands/execute" didn't exist in 2015 (it
+     was a section of "Commands"), and the script says so when a page didn't exist yet.
+   - Search operators, passed straight through `search`: insource:"text" (the page SOURCE
+     contains it: the way to find every page that mentions an exact ID, e.g.
+     insource:"large_dripstone"), intitle:word, incategory:Name, "exact phrase", -word.
+     The offline search doesn't support them.
+   Live results start with [live wiki | page last edited DATE | rev N].
+7. A MINECRAFT WIKI MCP (the fallback when the script can't run, i.e. no Python 3.11+):
+   the same workflow under other names: get_page(title) for the lead + section list,
+   get_section(title, index), search, category members, redirects. It takes titles, not
+   URLs, and sections by index, so get the section list first. MCPs differ: one that reads
+   the wiki's rendered pages returns everything intact; one that converts the RAW wikitext
+   can't expand templates (#8). When its output shows one of the signatures in #8, read
+   that page with a web fetch instead.
+8. TEMPLATE-GENERATED CONTENT, AND THE WEB-FETCH FALLBACK:
 
-   WHY (this is the reason a web fetch is required, not a matter of preference):
-   The Minecraft Wiki runs on MediaWiki, and pages are written in *wikitext*, not HTML. A
-   large share of the actual content — big tables, changelogs, directory trees, navboxes,
-   infoboxes — is not typed out literally. It is generated by *templates*: reusable macros
-   written as `{{TemplateName|args}}` and often backed by Lua scripts (MediaWiki's
-   Scribunto extension). Normally, when the server renders a page for a browser, it EXPANDS
+   WHY some readers break: The Minecraft Wiki runs on MediaWiki, and pages are written in
+   *wikitext*, not HTML. A large share of the actual content — big tables, changelogs,
+   directory trees, navboxes, infoboxes — is not typed out literally. It is generated by
+   *templates*: reusable macros written as `{{TemplateName|args}}` and often backed by Lua
+   scripts (MediaWiki's Scribunto extension). When the server renders a page, it EXPANDS
    these — runs the Lua, pulls in the data, and produces the finished HTML the reader sees.
-     - The minecraft-wiki MCP (get_page/get_section) fetches the RAW wikitext and converts
-       it to markdown itself. Its converter has no Lua engine and does NOT expand
-       templates. So wherever a page's real content comes from a `{{...}}` macro, the MCP
-       returns the unexpanded husk instead of the data.
-     - A web fetch requests the page URL the way a browser does, so it receives
-       MediaWiki's already-server-rendered HTML — every template/Lua macro is ALREADY
-       expanded before the fetch sees it. That is the entire reason it succeeds where the
-       MCP fails: it reads the finished page, not the raw source-with-unexpanded-macros.
-   So "template-broken" precisely means: content produced by a MediaWiki template/Lua macro
-   rather than typed literally, which the MCP cannot expand and therefore returns as a stub,
-   an error, or blank — and which a web fetch recovers because it reads the expanded HTML.
+     - mcwiki.py asks the API for that finished HTML (action=parse), and the offline
+       snapshot stores it, so both scripts get template content intact. So does a web
+       fetch, which loads the page the way a browser does.
+     - A reader that converts the RAW wikitext itself (some MCPs) has no Lua engine and does
+       NOT expand templates. Wherever a page's real content comes from a `{{...}}` macro,
+       it returns the unexpanded husk instead of the data. Plain prose sections aren't
+       template-driven, so those come through fine (e.g. the Coordinates page).
 
-   HOW TO RECOGNIZE IT (any one of these is the signature — switch to a web fetch on the same
-   page when you see it):
+   HOW TO RECOGNIZE A RAW-WIKITEXT RESULT (any one of these is the signature):
      - a dead template stub link, e.g. "[[:Template:Foo]]", where real content should be
      - `Lua error: mw.text.jsonDecode` + base64 garbage instead of a table
      - blank/empty entries in what should obviously be a populated table or tree
-   Confirmed broken this session for: any Template-namespace page fetched directly, navboxes
-   transcluded on other pages, {{HistoryTable}} (used in most "History" sections), and
-   {{File}}/{{Datapackdirectory}}/{{Datapackformat}} (folder-structure trees and the
-   pack_format table). Plain prose sections are NOT template-driven and the MCP handles them
-   fine (e.g. the Coordinates page) — it is specifically the structured/generated content
-   that breaks.
+   Typically hit: Template-namespace pages, navboxes, {{HistoryTable}} (most "History"
+   sections), and {{File}}/{{Datapackdirectory}}/{{Datapackformat}} (folder trees and the
+   pack_format table).
 
-   FIX: call your web-fetch tool directly on https://minecraft.wiki/w/<Title> instead.
-   Verified working this way for: the full pack_format table, the full current folder
-   structure, and a full "History" section (Loot table, clean chronological changelog
-   from 1.9 through current snapshots).
+   FIX: call your web-fetch tool (`WebFetch` in Claude Code; whatever your harness calls its
+   URL-fetching tool) on https://minecraft.wiki/w/<Title>.
    Quality note: some harnesses summarize a fetched page through a small model rather than
    returning it verbatim. For a large/critical table, spot-check 2–3 individual data points
    against their own dedicated pages (e.g. a specific version's infobox) rather than
    trusting one big-table fetch blind.
-7. Never target a page titled "Template:..." directly as a lookup — always broken (see #6).
+9. "Template:..." pages: readable through mcwiki.py (navboxes come out as indented rows),
+   absent from the offline snapshot (it leaves out the Template namespace), and always
+   broken through a raw-wikitext MCP.
+10. WHEN THE LIVE WIKI CAN'T BE REACHED: mcwiki.py retries twice first (and waits as long
+   as the wiki asks when it's busy: HTTP 429/500/502/503/504), then prints LIVE WIKI
+   UNREACHABLE with the reason: no connection, a refusal (HTTP 403, possibly a block), or
+   a reply that isn't data (a maintenance or block page). Don't pick a fallback yourself.
+   Tell the user and ask which they'd like:
+     - a web fetch for the rest of the session (#8; pages can come back summarized);
+     - wait, and try the live wiki again when they say so;
+     - if the offline wiki is installed: carry on with it alone, saying which details
+       couldn't be confirmed for their version.
+   WIKI API ERROR / NO SUCH PAGE mean the wiki answered: the title or revision is the
+   problem, not the connection. Check the title with `suggest`; no fallback needed.
+   Nothing is remembered: the next session tries mcwiki.py again.
 
 =====================================================================
-1b. OFFLINE SNAPSHOT (KIWIX .zim) — SAME PAGE MAP, LOCAL COPY
+1b. OFFLINE SNAPSHOT (KIWIX .zim) AND THE STARTUP CHECK
 =====================================================================
 
 Kiwix publishes the English Minecraft Wiki as an offline snapshot roughly every three
 months (minecraft.wiki_en_all_YYYY-MM.zim or minecraft.wiki_en_all_full_YYYY-MM.zim, about
-2 GB). The bundled scripts/wikizim.py sets it up, keeps it current, and reads it.
-Everything lives in ~/minecraft-mapmaking-data/, a visible folder in the user's home:
+2 GB); the wiki's own page on it is "Minecraft Wiki:Offline use". The bundled
+scripts/wikizim.py sets it up, keeps it current, and reads it. Everything lives in one
+visible folder, minecraft-mapmaking-data in the user's home (MINECRAFT_MAPMAKING_DATA
+overrides it):
   wiki/            the snapshot, plus wiki/venv (a private Python environment with libzim)
   reports/<ver>/   data-generator reports (part 1c)
-  state.json       {"offline_wiki": {"declined": DATE, "last_update_check": DATE, ...}}
+  state.json       the user's answers and the last update check:
+                   {"python": {"declined": DATE},
+                    "offline_wiki": {"declined": DATE, "last_update_check": DATE, ...}}
 
-SETUP AND UPKEEP — `status`, run at the start of every session, does all the checking:
-  - It reports Python, libzim, the installed snapshot and the newest release it covers, and
-    asks download.kiwix.org for a newer snapshot at most once per calendar day (the date
-    is kept in state.json; offline, the check is skipped and retried next session).
-  - It prints what to offer. Ask first, and run `setup` (installs libzim, ~25 MB) or
-    `download` (resumable, picks the fastest mirror, SHA-256 verified) only on a yes.
-    `download --remove-old` deletes older snapshots after a verified download; ask whether
-    the user wants that.
-  - Record a "no" with `decline` (the whole offline wiki) or `skip-update` (that update
-    only), so the user isn't asked again. `undecline` reverses a decline.
+THE STARTUP CHECK — `status`, run at the start of every session, does all the checking:
+  - PYTHON comes first, whatever was said about the offline wiki: OK (mcwiki.py and the ID
+    checker can run); TOO OLD (it asks about installing 3.11+); or TOO OLD and declined
+    (don't ask; wiki lookups go to a Minecraft Wiki MCP or a web fetch, there's no ID
+    checker and no offline wiki).
+  - Then the offline wiki: declined (don't offer it), or LIBZIM / SNAPSHOT / UPDATE CHECK
+    lines. It asks download.kiwix.org for a newer snapshot at most once per calendar day
+    (offline, the check is skipped and retried next session). While Python is too old and
+    declined, the offline wiki isn't offered at all.
+  - "FIRST RUN: yes" (no state.json yet): end your message with the data-folder paragraph
+    below.
+  - "ASK THE USER" lists the questions, each with what to run on a yes and on a no. Ask
+    them all in one message, worded as in STARTUP MESSAGE below, and run nothing until the
+    user answers. On a no, run the command it names (decline-python, decline or
+    skip-update); each one silences only its own question, and undecline-python /
+    undecline reverse them. A Python decline blocks nothing: if Python 3.11+ works later,
+    the tools just work and the offline wiki question comes back.
+  - Yes to the offline wiki: `setup` (installs libzim, ~25 MB), then `download` (resumable,
+    picks the fastest mirror, SHA-256 verified). Yes to both questions while Python is
+    missing: wait until the user says Python is installed, run `status` again, then set up.
+    After a download, tell the user the "covers releases up to" version it prints.
+  - Yes to an update: `download --remove-old`, which deletes the old snapshot only after the
+    new one is verified.
   - Needs Python 3.11+. libzim (GPL-3.0-or-later) has wheels for Windows x64, macOS 13+ and
     Linux x86-64/arm64. The .zim is compressed: file-read and grep tools can't read it.
 
-READING — the MCP workflow, locally (the newest snapshot is used; --zim PATH overrides):
-     MCP call                                   offline equivalent
-     minecraft_wiki_get_page(title)             wikizim.py page "<Title>"
-     (whole page)                               wikizim.py full "<Title>"
-     minecraft_wiki_get_section(title, i)       wikizim.py section "<Title>" "<Section name>"
-     minecraft_wiki_search(query)               wikizim.py suggest "<q>"   (titles)
-                                                wikizim.py search "<q>"    (full text)
-     minecraft_wiki_get_category_members(c)     wikizim.py category <Name>
-  Every Title/Section entry in this file works unchanged (snapshot paths are the titles,
-  with spaces as underscores). Prefer section NAMES: the script numbers h2–h6 itself, and
-  that need not match the MCP's numbering. Every result starts with [offline snapshot DATE
-  | page last edited DATE | rev N]; cite the snapshot date when an answer rests on it.
+STARTUP MESSAGE — the wording for the ASK THE USER questions. Fill in the <...> parts from
+`status`, and show the real data-folder path it prints (not "~", which Windows users may
+not know). With both questions (Python missing or too old):
 
-WHAT IS BETTER OFFLINE: everything part 1 #6 describes as template-generated comes out
-complete (verified: the Datapackdirectory folder tree, the Datapackformat/pack_format
-table, HistoryTable changelogs), verbatim, with no summarizing model. That is why the
-snapshot is the FIRST source whenever it covers the target version.
+  Before we start, two optional setup questions:
+
+  **(1) Python 3.11 or newer** (python.org). This skill's tools run on it. With it, I read
+  the wiki's pages exactly as the website shows them, with every table, version history and
+  folder layout intact and nothing summarized. I can also check your pack's block, item and
+  entity IDs (among others), as well as command names and game rules, against the data
+  reports I can generate from the game's own jar file using its built-in data generator,
+  instead of relying on the wiki, which can lag behind freshly released versions or contain
+  mistakes. If you'd rather not install it:
+  - I'll read the wiki through a Minecraft Wiki MCP if you have one installed, such as this
+    one (https://github.com/L3-N0X/Minecraft-Wiki-MCP). If one isn't installed, I'll open
+    the wiki's pages directly from the website, and pages read this way can come back
+    summarized instead of with every detail word for word.
+  - I won't be able to run the ID checker, so I'll verify those against the wiki instead of
+    the game's own data reports, which is less reliable.
+  - The offline wiki in (2) won't be possible.
+
+  **(2) An offline copy of the Minecraft Wiki** (Kiwix's snapshot from <Month YYYY>, about
+  <N> GB). This is the wiki's own recommended way to use it offline
+  (https://minecraft.wiki/w/Minecraft_Wiki:Offline_use), and the file comes from Kiwix's
+  library (https://browse.library.kiwix.org/#lang=eng&q=Minecraft). This needs Python from
+  (1). What it adds:
+  - lookups work without an internet connection
+  - they're faster
+  - they don't send requests to the wiki
+
+  **Scenarios where I would or wouldn't use it:**
+  - Your pack targets a version the snapshot covers: I read the offline copy first.
+  - Questions about older versions or how something changed over time, including
+    converting an old pack to a newer version: always the offline copy, since a version's
+    history doesn't change after it's written.
+  - No internet and the snapshot is too old for your version: I'll still use it, but tell
+    you which details I couldn't confirm for your version.
+  - Your pack targets a version newer than the snapshot: the live wiki instead, because the
+    offline copy describes things as they were when it was made.
+  - A page the snapshot doesn't have (new or renamed since): the live wiki instead.
+
+  Setting it up means installing a small library for reading the file (about 25 MB) and
+  downloading the snapshot.
+
+  Whenever you use this skill, I check once a day for a newer snapshot. If there is one,
+  I'll let you know and offer to replace your copy with it. The old one is deleted only
+  after the new one has downloaded and checked out.
+
+  If you'd rather not, I'll use the live wiki instead, which needs an internet connection
+  but gives you the same information as the offline one, just more up-to-date.
+
+  You can say yes or no to each. Whichever you decline, I won't ask about again.
+
+  Everything this skill saves goes in one folder, **`<data folder path>`**:
+  - your answers to these questions, so I don't ask again
+  - the game data the ID checker generates (a few MB per Minecraft version, only when an ID
+    check needs it). The ID checker also needs Java; I'll tell you which version when it's
+    first needed.
+  - the offline wiki, if you choose (2)
+
+  Deleting that folder removes all of it. If you'd like it somewhere else, just ask and
+  I'll walk you through moving it.
+
+With only the offline wiki question (Python works): the heading is "Before we start, one
+optional setup question:"; leave out (1), the numbering and "This needs Python from (1).";
+the "If you'd rather not" paragraph ends with "Either way, I won't ask again."; leave out
+"You can say yes or no to each…"; the folder list says "your answer to this question" and
+"the offline wiki, if you choose it". If LIBZIM is already installed, leave the library out
+of the "Setting it up" sentence. Leave out the data-folder paragraph unless status printed
+"FIRST RUN: yes".
+An update: "A newer offline wiki snapshot is available, from <Month YYYY> (about <N> GB),
+to replace your current one. Should I download it and swap it in? The old one is deleted
+only after the new one has downloaded and checked out. If not, I won't offer this version
+again."
+After a download: "Done. The offline wiki covers releases up to Java Edition <X>."
+
+READING — the same commands as mcwiki.py (part 1); the newest snapshot is used, and --zim
+PATH overrides it. Every Title/Section entry in this file works unchanged. Every result
+starts with [offline snapshot DATE | page last edited DATE | rev N]; cite the snapshot date
+when an answer rests on it.
+
+WHY IT COMES FIRST whenever it covers the target version: it's as complete and verbatim as
+mcwiki.py (template-generated tables, folder trees and History changelogs included), and it
+needs no internet, answers faster and sends no requests to the wiki.
 
 WHAT IS WORSE OFFLINE — the snapshot is frozen:
   - VERSION GATE: `status` and `info` print "covers releases up to JE X", read from the
@@ -148,6 +281,8 @@ WHAT IS WORSE OFFLINE — the snapshot is frozen:
     table, Data component format) describe the format as of the snapshot date. A page
     calling the target "upcoming"/"planned", or an inline "[upcoming: JE x]" marker, means
     the same. Observed: the 2026-08 snapshot covers up to 26.2 and calls 26.3 "upcoming".
+  - To see what changed on a page since the snapshot, run mcwiki.py changes "<Title>" <N>
+    with the rev N from the offline header (part 1, #6).
   - Offline with a too-old snapshot: use it, but tell the user which facts couldn't be
     verified for their version. Never guess silently.
   - Pages created or renamed after the snapshot are absent ("Biome definition (Java
@@ -156,8 +291,8 @@ WHAT IS WORSE OFFLINE — the snapshot is frozen:
   - Not included: the Template:, Module:, Minecraft Wiki:, User: and Talk: namespaces.
   - Snapshots are made automatically and can capture a vandalized revision; spot-check
     anything surprising.
-  - Full-text search ranks noisily (Bedrock pages often outrank Java ones); prefer exact
-    title → suggest → search.
+  - Full-text search ranks noisily (Bedrock pages often outrank Java ones) and has no
+    search operators; prefer exact title → suggest → search.
 
 =====================================================================
 1c. DATA-GENERATOR REPORTS — THE GAME'S OWN LISTS, PER VERSION
@@ -295,7 +430,7 @@ Section: whole page (lead + "Usage"/"Syntax"/"Argument types" sections)
 When to use: general information about how commands work — syntax, restrictions, argument
 types, parsing/execution order.
 
-Category fallback: minecraft_wiki_get_category_members("Commands") lists every individual
+Category fallback: `category "Commands"` lists every individual
 command's subpage (Commands/ability, Commands/attribute, Commands/advancement, etc.) — use
 this to jump straight to one command's exact syntax page.
 
@@ -335,11 +470,11 @@ command needs one ("execute as @a \" then "run say hi", not "execute as @a\").
 Title: Tutorial:Creating a data pack
 Section: "Pack min_format and max_format" (also see "Pack format")
 When to use: reference when creating a datapack. Always know what Minecraft version the
-pack targets. NOTE: this section's own table is template-broken (see part 1, #6) — use the
-verified static data pack pack_format table in part 10 instead of re-fetching this live.
-For a version past that table's last row, web-fetch `Pack format` § "Data pack format
-history" (see part 1, #6) — it also lists each format's breaking changes. Resource packs
-use a different numbering: see the resource pack table in part 10.
+pack targets. Use the verified static data pack pack_format table in part 10 instead of
+re-reading this section's table live. For a version past that table's last row, read
+`Pack format` § "Data pack format history" live (mcwiki.py; part 1) — it also lists each
+format's breaking changes. Resource packs use a different numbering: see the resource pack
+table in part 10.
 
 Title: Item modifier
 Section: whole page
@@ -560,9 +695,9 @@ live query — they will NOT automatically pick up anything added to the wiki af
 pack_format bumps, new registries/folders, new experimental-settings entries, etc.).
 
 Rule: if a task involves a Minecraft version, registry, or feature that is NOT found in
-these static tables, treat that absence as a signal to re-verify via a web fetch on the live
-page (Pack_format, Data_pack, Tutorial:Creating_a_data_pack, or Commands/reload as
-relevant — see part 1, #6) rather than assuming the static snapshot is still complete or
+these static tables, treat that absence as a signal to re-verify on the live wiki with
+mcwiki.py (Pack format, Data pack, Tutorial:Creating a data pack, or Commands/reload as
+relevant — see part 1) rather than assuming the static snapshot is still complete or
 that the version/feature doesn't exist. Do not silently extrapolate past the edge of these
 tables.
 
@@ -577,10 +712,9 @@ resource pack's. Never take a number from the other table.
 
 --- DATA PACKS ---
 
-The live wiki table for this is template-broken via the minecraft-wiki MCP (see part 1,
-#6) — a web fetch works, but this range is stable enough to bake in directly rather than
-re-fetch every time. Verified via a live web fetch and spot-check cross-validated against 3
-independent version-page infoboxes (1.20.5, 1.21, 1.21.5 all matched exactly).
+This range is stable enough to bake in directly rather than re-read every time. Verified
+via a live web fetch and spot-check cross-validated against 3 independent version-page
+infoboxes (1.20.5, 1.21, 1.21.5 all matched exactly).
 See the staleness warning above this section — don't assume this table extends past its
 last row.
 
@@ -722,9 +856,9 @@ This is SEPARATE from the datapack folder structure above. Minecraft restructure
 entire WORLD SAVE (the on-disk saved-world folder itself) in Java Edition 26.1,
 introduced in the snapshot the wiki calls "26.1 Snapshot 6" (~early February 2026; see the
 version-naming note in section 2 for why 26.x snapshots use this name rather than an old
-"26wNNx" code). Confirmed via a live web fetch on Java_Edition_level_format (template-broken via the
-MCP, see part 1, #6). This matters whenever a conversion crosses the 26.1 boundary in either
-direction (e.g. moving a pre-26.1 world/save to 26.1+, or reading paths out of one).
+"26wNNx" code). Confirmed via a live web fetch on Java_Edition_level_format. This matters
+whenever a conversion crosses the 26.1 boundary in either direction (e.g. moving a
+pre-26.1 world/save to 26.1+, or reading paths out of one).
 
   Pre-26.1 (old layout)                 ->  26.1+ (new layout)
   DIM-1/   (the Nether)                 ->  dimensions/minecraft/the_nether/
@@ -746,8 +880,8 @@ targets a version past this file's snapshot; later 26.x versions may adjust it f
 12. VERIFIED STATIC REFERENCE: /reload VS. WORLD/SERVER RESTART
 =====================================================================
 
-Source: Commands/reload and Data_pack#Experimental_Settings (via a live web fetch — this content
-is template-broken via the MCP, see part 1, #6). Quoted verbatim where noted.
+Source: Commands/reload and Data_pack#Experimental_Settings (via a live web fetch). Quoted
+verbatim where noted.
 
 RELOADS CLEANLY via /reload (these are "static registries"): tags, loot tables, recipes,
 advancements, item modifiers, predicates, functions, structure templates. The general
@@ -792,10 +926,12 @@ for anything predating 1.8.
 
 For legacy->current conversion in general (any version, any feature): read the "History"
 section of the relevant wiki page(s), from the offline snapshot when one is installed
-(part 1b; old History entries don't change), otherwise via a web fetch (see part 1, #6) —
-this gives a real chronological changelog, not a guess. No feature predates its own introduction: loot
-tables start at 1.9, functions at 1.12, formal data packs at 1.13 — don't look for history
-before a feature existed.
+(part 1b; old History entries don't change), otherwise live with mcwiki.py — this gives a
+real chronological changelog, not a guess. History sections list WHAT changed; for the full
+syntax an old version had, read the page as it was while that version was current with
+mcwiki.py --at (part 1, #6). No feature predates its own introduction: loot tables start at
+1.9, functions at 1.12, formal data packs at 1.13 — don't look for history before a feature
+existed.
 
 1.12 and later: smoothest to convert. Command logic exists as text (.mcfunction files),
 same fundamental format as today, just older syntax/registries.
@@ -867,10 +1003,11 @@ CLOSING NOTE
 =====================================================================
 
 This list is a starting point, not a complete map of everything relevant to mapmaking.
-When you hit a concept not covered above: fall back to minecraft_wiki_search for a likely
-title, or to the category fallbacks in part 1, #5 ("Data_packs" and "Java Edition
-technical" primarily) to browse the wiki's own live index instead of guessing. When a
-minecraft-wiki MCP call comes back looking broken (dead template links, Lua-error/base64
-garbage, blank tree entries), retry via a web fetch on the same page title before concluding
-the information isn't available (part 1, #6). Offline, the same fallbacks work through
-wikizim.py suggest/search/category (part 1b), subject to its version gate.
+When you hit a concept not covered above: fall back to `suggest` / `search` for a likely
+title (live, `search` "insource:" finds every page mentioning an exact ID), or to the
+category fallbacks in part 1, #5 ("Data packs" and "Java Edition technical" primarily) to
+browse the wiki's own index instead of guessing. The same commands work offline through
+wikizim.py (part 1b), subject to its version gate. If you're on the MCP fallback and a call
+comes back looking broken (dead template links, Lua-error/base64 garbage, blank tree
+entries), retry via a web fetch on the same page title before concluding the information
+isn't available (part 1, #8).

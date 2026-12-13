@@ -10,11 +10,12 @@ library: tables become "| a | b |" rows, lists become indented "- " items.
 
 Everything lives in ~/minecraft-mapmaking-data (override with the MINECRAFT_MAPMAKING_DATA
 environment variable): wiki/ holds the snapshot and wiki/venv the environment, and
-state.json remembers a decline and the date of the last update check.
+state.json remembers the user's answers and the date of the last update check.
 
 Setup and upkeep (run `status` at the start of every session):
-  wikizim.py status [--offline]   what's installed, what to offer; checks for a newer
-                                  snapshot at most once per calendar day
+  wikizim.py status [--offline]   Python first, then the offline wiki: what's installed and
+                                  what to ask; checks for a newer snapshot at most once per
+                                  calendar day
   wikizim.py setup                create the environment and install libzim (ask first)
   wikizim.py download [--remove-old]
                                   download the newest English snapshot (~2 GB, ask first),
@@ -23,6 +24,8 @@ Setup and upkeep (run `status` at the start of every session):
   wikizim.py decline              the user said no: stop offering the offline wiki
   wikizim.py undecline            the user changed their mind
   wikizim.py skip-update          the user said no to this update only
+  wikizim.py decline-python       the user won't install Python 3.11+: stop asking
+  wikizim.py undecline-python     the user changed their mind
 
 Reading (newest snapshot in wiki/ unless --zim PATH is given):
   wikizim.py info                 snapshot date and newest release it covers
@@ -31,7 +34,12 @@ Reading (newest snapshot in wiki/ unless --zim PATH is given):
   wikizim.py full     TITLE       whole page as text
   wikizim.py search   QUERY [N]   full-text search (default 20 hits)
   wikizim.py suggest  QUERY [N]   title search (like a search box)
-  wikizim.py category NAME        pages + subcategories in a category
+  wikizim.py category NAME        pages + subcategories in a category (exact name;
+                                  `suggest "Category:Data pack"` finds it)
+  wikizim.py categories TITLE     the categories a page is in
+  wikizim.py redirect TITLE       where a title leads
+Long output from full and section comes in pieces of up to 8000 characters, cut at line
+breaks, with a note giving the --offset to continue from. mcwiki.py has the same commands for the live wiki.
 """
 import hashlib
 import json
@@ -75,6 +83,7 @@ def load_state():
     except (OSError, ValueError):
         s = {}
     s.setdefault("offline_wiki", {})
+    s.setdefault("python", {})
     return s
 
 
@@ -163,74 +172,106 @@ def covers_up_to(zim):
     return m.group(1)
 
 
-def update_offer(old, new, size):
-    gb = f" ({size / 1e9:.1f} GB)" if size else ""
-    return (f"`wikizim.py download --remove-old` replaces {old} with {new}{gb}; "
-            "drop --remove-old to keep both")
+MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August",
+          "September", "October", "November", "December"]
+
+
+def snapshot_month(name):
+    """'minecraft.wiki_en_all_full_2026-11.zim' -> 'November 2026'."""
+    m = ZIM_RE.fullmatch(name or "")
+    if not m:
+        return name
+    y, mo = m.group(2).split("-")
+    return f"{MONTHS[int(mo) - 1]} {y}"
 
 
 def cmd_status(offline=False):
+    first_run = not (data_dir() / "state.json").exists()
     s = load_state()
-    w = s["offline_wiki"]
+    w, py = s["offline_wiki"], s["python"]
     today = date.today().isoformat()
     print(f"DATA DIR: {data_dir()}")
-    if w.get("declined"):
+    if first_run:
+        print("FIRST RUN: yes (include the data-folder paragraph in your message)")
+    asks = []
+
+    # 1. Python comes first: the live wiki reader and the ID checker need it too, whatever
+    #    the user said about the offline wiki.
+    py_ok = sys.version_info >= (3, 11)
+    ver = sys.version.split()[0]
+    if py_ok:
+        print(f"PYTHON: {ver} OK (mcwiki.py and the ID checker can run)")
+    elif py.get("declined"):
+        print(f"PYTHON: {ver} TOO OLD; the user declined installing 3.11+ on {py['declined']}. "
+              "Don't ask again. Wiki lookups: a Minecraft Wiki MCP if installed, otherwise a "
+              "web fetch; no ID checker; no offline wiki.")
+    else:
+        print(f"PYTHON: {ver} TOO OLD (the scripts need 3.11+)")
+        asks.append("PYTHON: install Python 3.11 or newer (python.org). "
+                    "On no: `wikizim.py decline-python`.")
+
+    # 2. The offline wiki, asked separately.
+    if not py_ok and py.get("declined"):
+        print("OFFLINE WIKI: needs Python 3.11+, which the user declined; ask about it only "
+              "once Python works")
+    elif w.get("declined"):
         print(f"OFFLINE WIKI: declined by the user on {w['declined']}. Don't offer it. If the "
               "user asks for it later, run `wikizim.py undecline`, then `status` again.")
-        return
-    offers = []
-    py_ok = sys.version_info >= (3, 11)
-    print(f"PYTHON: {sys.version.split()[0]} " + ("OK" if py_ok else "TOO OLD (libzim needs 3.11+)"))
-    if not py_ok:
-        offers.append("install Python 3.11 or newer (python.org), then run status again")
-    lib = have_libzim() or venv_has_libzim()
-    print("LIBZIM: " + ("installed" if lib else "missing"))
-    if py_ok and not lib:
-        offers.append("`wikizim.py setup` installs libzim into a private environment "
-                      f"({wiki_dir() / 'venv'}), about 25 MB")
-    snaps = local_snapshots()
-    snap = snaps[0] if snaps else None
-    if snap:
-        cov = covers_up_to(snap) if lib else None
-        print(f"SNAPSHOT: {snap.name}" + (f" (covers releases up to JE {cov})" if cov else ""))
     else:
-        print("SNAPSHOT: none")
-    if offline:
-        print("UPDATE CHECK: skipped (--offline)")
-    elif snap and w.get("last_update_check") == today:
-        newer = w.get("latest_available")
-        print(f"UPDATE CHECK: already done today ({today})")
-        if newer and zim_key(newer) > zim_key(snap.name) and w.get("skipped") != newer:
-            offers.append(update_offer(snap.name, newer, w.get("latest_size")))
+        lib = py_ok and (have_libzim() or venv_has_libzim())
+        print("LIBZIM: " + ("installed" if lib else "missing"))
+        snaps = local_snapshots()
+        snap = snaps[0] if snaps else None
+        if snap:
+            cov = covers_up_to(snap) if lib else None
+            print(f"SNAPSHOT: {snap.name}" + (f" (covers releases up to JE {cov})" if cov else ""))
+        else:
+            print("SNAPSHOT: none")
+        newer = None
+        if offline:
+            print("UPDATE CHECK: skipped (--offline)")
+        elif snap and w.get("last_update_check") == today:
+            print(f"UPDATE CHECK: already done today ({today})")
+            newer = (w.get("latest_available"), w.get("latest_size"))
+        else:
+            try:
+                name, size, _, _ = latest_remote()
+                w.update(last_update_check=today, latest_available=name, latest_size=size)
+                save_state(s)
+                newer = (name, size)
+                print(f"UPDATE CHECK: newest snapshot is {name} ({size / 1e9:.1f} GB, checked "
+                      f"{today})")
+            except (urllib.error.URLError, OSError, RuntimeError, AttributeError) as e:
+                print(f"UPDATE CHECK: couldn't reach download.kiwix.org ({e}); try again next "
+                      "session")
+        name, size = newer or (None, None)
+        gb = f"{size / 1e9:.1f} GB" if size else "size unknown"
+        if not snap and name:
+            needs = "" if py_ok else " Needs Python from the PYTHON question."
+            steps = "`wikizim.py download`" if lib else "`wikizim.py setup`, then `wikizim.py download`"
+            asks.append(f"OFFLINE WIKI: Kiwix's snapshot from {snapshot_month(name)}, about {gb}"
+                        + ("" if lib else ", plus the libzim reading library (about 25 MB)")
+                        + f".{needs} On yes: {steps}; after the download, tell the user the "
+                        "\"covers releases up to\" version it prints. On no: `wikizim.py decline`.")
+        elif snap and not lib and py_ok:
+            asks.append("OFFLINE WIKI LIBRARY: the snapshot is here but libzim (about 25 MB) is "
+                        "missing. On yes: `wikizim.py setup`. On no: `wikizim.py decline`.")
+        elif snap and name and zim_key(name) > zim_key(snap.name) and w.get("skipped") != name:
+            asks.append(f"UPDATE: a newer snapshot, from {snapshot_month(name)} ({gb}), "
+                        f"replaces {snap.name}. On yes: `wikizim.py download --remove-old` (the "
+                        "old file is deleted only after the new one is verified); then tell the "
+                        "user the \"covers releases up to\" version it prints. On no: "
+                        "`wikizim.py skip-update`.")
+        elif not snap and not name and not offline:
+            print("OFFLINE WIKI: can't offer it this session (download server unreachable)")
+
+    if asks:
+        print("\nASK THE USER, in one message (number the questions when there are two; never "
+              "run these unasked):")
+        for n, a in enumerate(asks, 1):
+            print(f"  ({n}) {a}" if len(asks) > 1 else f"  - {a}")
     else:
-        try:
-            name, size, _, _ = latest_remote()
-        except (urllib.error.URLError, OSError, RuntimeError, AttributeError) as e:
-            print(f"UPDATE CHECK: couldn't reach download.kiwix.org ({e}); try again next session")
-            name = None
-        if name:
-            w.update(last_update_check=today, latest_available=name, latest_size=size)
-            save_state(s)
-            gb = f"{size / 1e9:.1f} GB"
-            if not snap:
-                print(f"UPDATE CHECK: newest snapshot is {name} ({gb})")
-                offers.append(f"`wikizim.py download` gets the offline wiki {name} ({gb})")
-            elif zim_key(name) > zim_key(snap.name):
-                print(f"UPDATE CHECK: newer snapshot available: {name} ({gb})")
-                if w.get("skipped") != name:
-                    offers.append(update_offer(snap.name, name, size))
-            else:
-                print(f"UPDATE CHECK: up to date (checked {today})")
-    if not snap and offline:
-        offers.append("no snapshot yet; downloading one needs an internet connection")
-    if offers:
-        print("\nOFFER THE USER (ask first; never run these unasked):")
-        for o in offers:
-            print(f"  - {o}")
-        print("If they say no to the offline wiki: `wikizim.py decline`. "
-              "No to just an update: `wikizim.py skip-update`.")
-    else:
-        print("\nREADY" if snap and lib else "")
+        print("\nREADY")
 
 
 def cmd_setup():
@@ -267,6 +308,9 @@ def cmd_download(remove_old=False):
             sys.exit("DOWNLOAD CORRUPT: checksum mismatch, partial file deleted; try again.")
         part.rename(dest)
         print(f"OK: {dest} ({size / 1e9:.1f} GB, verified)")
+        if have_libzim() or venv_has_libzim():
+            cov = covers_up_to(dest)
+            print(f"covers releases up to: JE {cov}" if cov else "covers releases up to: unknown")
     s = load_state()
     w = s["offline_wiki"]
     w.update(last_update_check=date.today().isoformat(), latest_available=name,
@@ -337,8 +381,9 @@ VOID = {"br", "img", "hr", "meta", "link", "input", "wbr", "source", "col"}
 class Extract(HTMLParser):
     """Split an article into [(level, id, title, text)] (lead has level 1)."""
 
-    def __init__(self):
+    def __init__(self, skip_classes=None):
         super().__init__(convert_charrefs=True)
+        self.skip_classes = SKIP_CLASSES if skip_classes is None else skip_classes
         self.sections = [[1, "", "(lead)", []]]
         self.stack = []          # open tags; entries are (tag, skipping)
         self.skip_depth = 0
@@ -346,15 +391,17 @@ class Extract(HTMLParser):
         self.heading = None      # [level, id, [text]]
         self.pre = 0
         self.list_depth = 0
-        self.cells = None        # current table row cells
+        self.rows = []           # open table rows (nested tables nest rows), each a cell list
+        self.cols = []           # column reached in each open row
+        self.spans = []          # per open table: {column: [rows left, cell, width]}
         self.footer = []
         self.in_footer = 0
 
     def out(self, s):
         if self.heading is not None:
             self.heading[2].append(s)
-        elif self.cells is not None and self.cells:
-            self.cells[-1].append(s)
+        elif self.rows and self.rows[-1]:
+            self.rows[-1][-1].append(s)
         else:
             self.sections[-1][3].append(s)
 
@@ -370,7 +417,7 @@ class Extract(HTMLParser):
             self.in_footer += 1
         if a.get("id") == "mw-content-text":
             self.in_content = True
-        skipping = bool(tag in SKIP_TAGS or cls & SKIP_CLASSES
+        skipping = bool(tag in SKIP_TAGS or cls & self.skip_classes
                         or a.get("id") in ("toc", "catlinks"))
         if tag not in VOID:
             self.stack.append((tag, skipping))
@@ -392,11 +439,56 @@ class Extract(HTMLParser):
             self.nl()
             self.out("  " * max(self.list_depth - 1, 0) + ("- " if tag == "li" else ""))
         elif tag == "tr":
-            self.cells = []
-        elif tag in ("td", "th") and self.cells is not None:
-            self.cells.append([])
+            self.rows.append([])
+            self.cols.append(0)
+        elif tag in ("td", "th") and self.rows:
+            self.fill_spans()
+            cell, width = [], self.num(a.get("colspan"))
+            self.rows[-1].append(cell)
+            if self.num(a.get("rowspan")) > 1 and self.spans:
+                self.spans[-1][self.cols[-1]] = [self.num(a.get("rowspan")) - 1, cell, width]
+            self.cols[-1] += width
+        elif tag == "table":
+            if self.rows and self.rows[-1]:
+                # a table inside a cell: print what the outer row has so far, then the inner
+                # rows (indented) as their own lines, instead of losing the outer row
+                self.emit_row(self.rows[-1], len(self.rows) - 1)
+                self.rows[-1] = []
+            self.spans.append({})
+            self.nl()
         elif tag in BLOCK:
             self.nl()
+
+    @staticmethod
+    def num(v):
+        try:
+            return max(int(v), 1)
+        except (TypeError, ValueError):
+            return 1
+
+    def fill_spans(self, trailing=False):
+        """Repeat cells from rows above that span down into this row (rowspan), so every
+        row carries its own version/group label instead of leaving it to the reader."""
+        spans = self.spans[-1] if self.spans else {}
+        while spans:
+            col = self.cols[-1]
+            if col not in spans:
+                later = [c for c in spans if c > col]
+                if not trailing or not later:
+                    return
+                col = self.cols[-1] = min(later)
+            left, cell, width = spans[col]
+            self.rows[-1].append(cell)
+            self.cols[-1] += width
+            if left > 1:
+                spans[col][0] = left - 1
+            else:
+                del spans[col]
+
+    def emit_row(self, cells, depth):
+        row = [re.sub(r"\s+", " ", "".join(c)).strip() for c in cells]
+        if any(row):
+            self.sections[-1][3].append("\n" + "  " * depth + "| " + " | ".join(row) + " |")
 
     def handle_endtag(self, tag):
         if tag in VOID:
@@ -422,11 +514,14 @@ class Extract(HTMLParser):
         elif tag in ("ul", "ol", "dl"):
             self.list_depth -= 1
             self.nl()
-        elif tag == "tr" and self.cells is not None:
-            row = [re.sub(r"\s+", " ", "".join(c)).strip() for c in self.cells]
-            self.cells = None
-            if any(row):
-                self.out("\n| " + " | ".join(row) + " |")
+        elif tag == "tr" and self.rows:
+            self.fill_spans(trailing=True)
+            self.cols.pop()
+            self.emit_row(self.rows.pop(), len(self.rows))
+        elif tag == "table":
+            if self.spans:
+                self.spans.pop()
+            self.nl()
         elif tag in BLOCK:
             self.nl()
 
@@ -442,7 +537,7 @@ class Extract(HTMLParser):
 
 def clean(text):
     text = re.sub(r"[ \t]+\n", "\n", text)
-    text = re.sub(r"\n[ \t]+(?=[^ \t-])", "\n", text)
+    text = re.sub(r"\n[ \t]+(?=[^ \t|-])", "\n", text)   # keep list and nested-row indents
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
@@ -509,6 +604,47 @@ class Wiki:
         return f"# {e.title}{via}\n{prov}\n"
 
 
+PIECE = 8000   # characters per piece: fits every harness tested (Antigravity shows ~10 KB)
+
+
+def emit(text, offset=0):
+    """Print text[offset:] in a piece of up to PIECE characters with a note on how to
+    continue. The cut goes at the last line break, so no table row is split; a piece that is
+    all one line is cut at its last space (no word split), and only a line with no spaces at
+    all is cut at exactly PIECE. The note says when a line carries on into the next piece."""
+    part, midline = text[offset:offset + PIECE], False
+    if offset + PIECE < len(text):
+        nl = part.rfind("\n")
+        if nl >= 0:
+            part = part[:nl + 1]
+        else:
+            midline = True
+            sp = part.rfind(" ")
+            if sp > 0:
+                part = part[:sp + 1]
+    print(part.rstrip("\n"))
+    end = offset + len(part)
+    if end < len(text):
+        carry = " This piece ends mid-line; the line carries on there." if midline else ""
+        print(f"\n[piece of {len(part)} chars, {len(text) - end} more to go; continue with "
+              f"--offset {end}.{carry}]")
+
+
+def find_section(secs, key):
+    """Section index from a number or a heading/anchor name; exits when there's none."""
+    if key.isdigit():
+        idx = int(key)
+        if not 0 < idx < len(secs):
+            sys.exit(f"no section {idx}; run 'page' for the list")
+        return idx
+    k = key.lower().replace("_", " ")
+    hits = [n for n, s in enumerate(secs[1:], 1)
+            if s[2].lower() == k or s[1].lower().replace("_", " ") == k]
+    if not hits:
+        sys.exit(f"no section {key!r}; run 'page' for the list")
+    return hits[0]
+
+
 def section_slice(secs, idx):
     """Section idx plus all following deeper-level subsections."""
     lvl = secs[idx][0]
@@ -533,7 +669,7 @@ def _call(obj, new, old, *a):
     return getattr(obj, new)(*a) if hasattr(obj, new) else getattr(obj, old)(*a)
 
 
-def read(cmd, args, zim):
+def read(cmd, args, zim, offset=0):
     rerun_in_venv()
     if zim is None:
         snaps = local_snapshots()
@@ -549,28 +685,32 @@ def read(cmd, args, zim):
         print(f"covers releases up to: JE {cov}" if cov else "covers releases up to: unknown")
     elif cmd in ("page", "full", "section"):
         e, chain, secs, prov = w.parse(args[0])
+        idx = find_section(secs, args[1]) if cmd == "section" else None
         print(w.header(e, chain, prov))
         if cmd == "full":
-            print(render(secs))
+            emit(render(secs), offset)
         elif cmd == "page":
             print(secs[0][3][:3000])
             print("\nSections:")
             for n, (l, hid, t, body) in enumerate(secs[1:], 1):
                 print(f"  {n:>3}. {'  ' * (l - 2)}{t}  [{len(body)} chars]")
         else:
-            key = args[1]
-            if key.isdigit():
-                idx = int(key)
-                if not 0 < idx < len(secs):
-                    sys.exit(f"no section {idx}; run 'page' for the list")
-            else:
-                k = key.lower().replace("_", " ")
-                hits = [n for n, s in enumerate(secs[1:], 1)
-                        if s[2].lower() == k or s[1].lower().replace("_", " ") == k]
-                if not hits:
-                    sys.exit(f"no section {key!r}; run 'page' for the list")
-                idx = hits[0]
-            print(render(section_slice(secs, idx)))
+            emit(render(section_slice(secs, idx)), offset)
+    elif cmd == "redirect":
+        e, chain = w.resolve(args[0])
+        if e is None:
+            sys.exit(f"NOT IN SNAPSHOT: {args[0]!r} (try suggest / search, then the live wiki)")
+        if chain:
+            print(" -> ".join([args[0]] + [c.replace("_", " ") for c in chain]))
+        else:
+            print(f"{e.title} is not a redirect.")
+    elif cmd == "categories":
+        e, chain, _, prov = w.parse(args[0])
+        print(w.header(e, chain, prov))
+        html = bytes(e.get_item().content).decode("utf-8", "replace")
+        box = html.split('id="mw-normal-catlinks"', 1)[-1].split("</div>", 1)[0]
+        for t in re.findall(r'<a [^>]*title="(Category:[^"]+)"', box):
+            print(" ", unescape(t))
     elif cmd == "search":
         from libzim.search import Query, Searcher
         n = int(args[1]) if len(args) > 1 else 20
@@ -588,7 +728,8 @@ def read(cmd, args, zim):
         name = args[0] if args[0].lower().startswith("category:") else "Category:" + args[0]
         e, _ = w.resolve(name)
         if e is None:
-            sys.exit(f"NOT IN SNAPSHOT: {name}")
+            sys.exit(f"NO CATEGORY CALLED {name[9:]!r} IN THE SNAPSHOT. Category names are often "
+                     f"plural; find the exact name with `suggest \"{name}\"`.")
         html = bytes(e.get_item().content).decode("utf-8", "replace")
         # members live in the generated blocks; above them are the description + navboxes
         body = html.split('class="mw-category-generated"', 1)[-1]
@@ -612,11 +753,21 @@ def read(cmd, args, zim):
         print(f"({len(seen)} links)")
 
 
+READ_NEED = {"info": 0, "page": 1, "full": 1, "section": 2, "search": 1, "suggest": 1,
+             "category": 1, "categories": 1, "redirect": 1}
+
+
 def main(argv):
     zim, rest, flags, it = None, [], set(), iter(argv[1:])
+    offset = 0
     for a in it:
         if a == "--zim":
             zim = next(it, None)
+        elif a == "--offset":
+            v = next(it, "")
+            if not v.isdigit():
+                sys.exit("--offset needs a number")
+            offset = int(v)
         elif a.startswith("--"):
             flags.add(a)
         else:
@@ -643,16 +794,23 @@ def main(argv):
         w.pop("declined", None)
         save_state(s)
         print("OK: run `wikizim.py status` to see what to set up.")
+    elif cmd == "decline-python":
+        s["python"]["declined"] = date.today().isoformat()
+        save_state(s)
+        print("OK: won't ask about installing Python again (undo with "
+              "`wikizim.py undecline-python`). If Python 3.11+ turns up later, the tools just work.")
+    elif cmd == "undecline-python":
+        s["python"].pop("declined", None)
+        save_state(s)
+        print("OK: run `wikizim.py status` again.")
     elif cmd == "skip-update":
         w["skipped"] = w.get("latest_available")
         save_state(s)
         print(f"OK: won't offer {w['skipped']} again; a later snapshot will still be offered.")
-    elif cmd in ("info", "page", "full", "section", "search", "suggest", "category"):
-        need = {"info": 0, "page": 1, "full": 1, "section": 2, "search": 1,
-                "suggest": 1, "category": 1}[cmd]
-        if len(args) < need:
+    elif cmd in READ_NEED:
+        if len(args) < READ_NEED[cmd]:
             sys.exit(__doc__)
-        read(cmd, args, zim)
+        read(cmd, args, zim, offset)
     else:
         sys.exit(__doc__)
 
