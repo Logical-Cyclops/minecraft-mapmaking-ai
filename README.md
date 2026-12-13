@@ -13,8 +13,19 @@ It comes with three scripts in `minecraft-mapmaking/scripts/`:
 - an optional **offline copy of the wiki** (Kiwix's snapshot of the English Minecraft Wiki,
   the wiki's own recommended way to use it offline);
 - an optional **ID checker** that runs Minecraft's own data generator so the agent can
-  confirm every block, item and entity ID, command and game rule in your pack exists in
-  your target version, and look at that version's own vanilla data files as examples.
+  confirm every block, item and entity ID, command and game rule in your data pack exists
+  in your target version, and look at that version's own vanilla data files as examples.
+
+Each script identifies itself the same way whenever it connects to a server (the Minecraft
+Wiki for the wiki reader, Kiwix's download servers for the offline copy, and Mojang's
+servers for the ID checker):
+
+```
+minecraft-mapmaking-ai (LLM agent skill; <script name>; +https://github.com/Logical-Cyclops/minecraft-mapmaking-ai)
+```
+
+That way the people running those servers can see that the requests come from an AI agent
+using this skill and where to find it.
 
 ## How to install
 
@@ -104,9 +115,12 @@ https://www.youtube.com/playlist?list=PLDro7Rr0m9_I
 - The bundled scripts were written to work on Windows, macOS and Linux, but they have
   only been tested so far on Linux.
 
-- The ID checker only checks that IDs, commands and game rules exist, not command syntax
-  or logic, and it works for Minecraft 1.13 and later (1.13 itself only partly). An
-  in-game test is still the final word.
+- The ID checker only checks that IDs, commands and game rules in data packs exist, not
+  command syntax or logic, and it works for Minecraft 1.13 and later (1.13 itself only
+  partly). It doesn't check resource packs at all: those can only be tested by loading
+  them in game, so the agent will ask you to load the pack and tell it what you see (or
+  read the game's log itself if the game runs on the same computer). An in-game test is
+  still the final word.
 
 ## Legacy conversion scope
 

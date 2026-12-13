@@ -582,6 +582,28 @@ Not standalone pages — these are sections of one page, "Missing textures and m
   - Missing model (section 10)
   - Missing font character (section 16)
 
+TESTING A RESOURCE PACK: nothing checks resource-pack references before loading
+(`mcdatagen.py check` only sees data packs), and a resource pack only loads in a game
+client, never on a server, so you can't load it yourself: the mapmaker has to. The game
+itself is the test:
+  1. ASK THE MAPMAKER to load the pack, or, after you edit its files, to press F3+T in
+     game, which reloads all resource pack content (models since 1.8, sounds too since
+     1.9). If pack.mcmeta changed, ask them to re-select the pack or restart the game.
+  2. Read the client log for WARN or ERROR lines naming the pack's namespace, files,
+     models, textures or blockstates. If the game runs on the machine you're on, read
+     `logs/latest.log` in the game folder yourself; otherwise ask the mapmaker to paste
+     those lines (from that file or the launcher's game output). Search for the pack's
+     names rather than for a fixed message: the wording varies by version (e.g. 26.2's
+     "Exception loading blockstate definition: ...").
+  3. Ask the mapmaker what they see: a black-and-magenta checkerboard is the missing
+     texture (the name points nowhere); a checkerboard cube is the missing model (no
+     model, or an invalid one). See "Missing textures and models".
+Never report a resource pack as working before the mapmaker has loaded it.
+For legacy packs, "Java Edition 1.13/Resource pack changes" lists the files the
+Flattening renamed (marked work in progress on the wiki, so the log has the final word),
+and the History sections of Model, Blockstates definition, Items model definition, Font
+definition and Shader cover format changes.
+
 =====================================================================
 7. SERVER ADMINISTRATION
 =====================================================================

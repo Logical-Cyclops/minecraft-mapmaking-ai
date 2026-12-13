@@ -56,7 +56,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 KIWIX_DIR = "https://download.kiwix.org/zim/other/"
-UA = {"User-Agent": "minecraft-mapmaking-skill/1 (wikizim.py)"}
+UA = {"User-Agent": "minecraft-mapmaking-ai (LLM agent skill; wikizim.py; "
+                    "+https://github.com/Logical-Cyclops/minecraft-mapmaking-ai)"}
 ZIM_RE = re.compile(r"minecraft\.wiki_en_all(?:_([a-z]+))?_(\d{4}-\d{2})\.zim")
 FLAVOR_ORDER = {"nopic": 0, None: 1, "maxi": 2, "full": 3}   # same month: smallest first
 

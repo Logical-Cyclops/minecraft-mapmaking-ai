@@ -61,8 +61,7 @@ from wikizim import (SKIP_CLASSES, Extract, clean, emit, find_section,  # noqa: 
                      render, section_slice)
 
 API = "https://minecraft.wiki/api.php"
-VERSION = "1.0"
-UA = (f"mcwiki/{VERSION} (minecraft-mapmaking skill; "
+UA = ("minecraft-mapmaking-ai (LLM agent skill; mcwiki.py; "
       "+https://github.com/Logical-Cyclops/minecraft-mapmaking-ai)")
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 RETRY_HTTP = {429, 500, 502, 503, 504}   # busy or briefly broken: worth another try
@@ -101,8 +100,9 @@ def api(**params):
                 if r.headers.get("Content-Encoding") == "gzip":
                     body = gzip.decompress(body)
             data = json.loads(body.decode("utf-8"))
-            if not isinstance(data, dict):
-                raise ValueError("not a JSON object")
+            # opensearch (suggest) answers with a list; everything else with an object
+            if not isinstance(data, (dict, list)):
+                raise ValueError("not a JSON object or list")
             break
         except urllib.error.HTTPError as e:
             if e.code in RETRY_HTTP and attempt < 2:
@@ -124,7 +124,7 @@ def api(**params):
                 time.sleep(2)
                 continue
             raise Unreachable(str(getattr(e, "reason", e)) or type(e).__name__)
-    if "error" in data:
+    if isinstance(data, dict) and "error" in data:
         raise ApiError(f"{data['error'].get('code')}: {data['error'].get('info')}")
     return data
 
@@ -289,8 +289,11 @@ def run(cmd, args, opts):
             print(f"  {r['title']}" + (f"  — {snip}" if snip else ""))
     elif cmd == "suggest":
         n = args[1] if len(args) > 1 else "20"
-        for t in api(action="opensearch", search=args[0], limit=n, namespace="0")[1]:
+        titles = api(action="opensearch", search=args[0], limit=n, namespace="0")[1]
+        for t in titles:
             print(" ", t)
+        if not titles:
+            print(f"No titles start with '{args[0]}'. Try `search` to look inside pages.")
     elif cmd == "category":
         name = args[0] if args[0].lower().startswith("category:") else "Category:" + args[0]
         members, cont = [], {}

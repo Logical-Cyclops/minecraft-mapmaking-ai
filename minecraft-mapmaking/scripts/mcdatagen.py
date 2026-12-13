@@ -46,7 +46,8 @@ from datetime import date
 from pathlib import Path
 
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
-UA = {"User-Agent": "minecraft-mapmaking-skill/1 (mcdatagen.py)"}
+UA = {"User-Agent": "minecraft-mapmaking-ai (LLM agent skill; mcdatagen.py; "
+                    "+https://github.com/Logical-Cyclops/minecraft-mapmaking-ai)"}
 KEEP_REPORTS = ("registries.json", "blocks.json", "commands.json", "datapack.json",
                 "items.json", "json-rpc-api-schema.json", "loot_context_requirements.json")
 VANILLA = "vanilla_data.json.gz"   # the jar's data/**/*.json, keyed by path after data/

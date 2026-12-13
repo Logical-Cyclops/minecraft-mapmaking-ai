@@ -191,10 +191,11 @@ searches them.
   item components in 1.20.5 and the folder report in 1.21.2; 1.13 has only items, blocks
   and commands, and there is nothing before 1.13. It checks names only (IDs, command
   names, game rules), not syntax, logic or resource-pack IDs, so the in-game smoke test
-  still applies. After loading the pack, and before the smoke test, check the console log
-  for errors naming the pack's functions or files (in singleplayer, the launcher's game
-  output; either way, `logs/latest.log`). A function with a syntax error is skipped
-  without any in-game message. Macro lines (starting with `$`) are only parsed when the
+  still applies (resource packs: the reference's part 6, "Testing a resource pack").
+  After loading the pack, and before the smoke test, check the console log for errors
+  naming the pack's functions or files (in singleplayer, the launcher's game output;
+  either way, `logs/latest.log`). A function with a syntax error is skipped without any
+  in-game message. Macro lines (starting with `$`) are only parsed when the
   function runs, so call each macro function in game with real data; the reference's
   `Function (Java Edition)` entry lists the macro rules. Part 1c has the details.
 - **If the script says the reports are incomplete** (`REPORTS INCOMPLETE`), shows
