@@ -100,10 +100,13 @@ reads the offline snapshot. Both take the same commands and print the same forma
 1. `page "<Title>"` → the lead plus a numbered list of the page's sections. Never guess a
    section blind.
 2. `section "<Title>" "<Section name>"` → the section the reference named (prefer names;
-   the numbers are each script's own). `full "<Title>"` for short pages.
+   the numbers are each script's own). `full "<Title>"` for short pages. A section that
+   only says "Main article: X" holds nothing itself: read X.
 3. `suggest` when unsure of a title, `search` for words inside pages. Category names are
    exact and often plural: `suggest "Category:Data pack"` finds them. `category`,
-   `categories` and `redirect` round it out.
+   `categories` and `redirect` round it out. A title that lands on a disambiguation page
+   (Tag, Recipe, Function...) isn't the page you want: use its Java Edition entry, e.g.
+   `Tag (Java Edition)`.
 4. Long output comes in pieces of up to 8,000 characters, cut at line breaks; the note at
    the end gives the `--offset` to continue from.
 
@@ -246,9 +249,11 @@ entries don't change), otherwise live with `mcwiki.py`. No feature predates its 
 introduction — loot tables 1.9, functions 1.12, formal data packs 1.13 — so don't look for
 history before a feature existed.
 
-History sections list *what* changed. For the full syntax an old version had, read the
-page as it was while that version was current: `mcwiki.py section "Commands" "execute"
---at 2015-12-31` gives 1.8's `/execute`, `detect` form included. Old pages are drawn with
+History sections list *what* changed. For the full syntax an old version had, first look
+for an old-format page in part 13 of the reference (`Commands/execute (old)` has 1.8's
+`/execute`, `detect` form included); those work offline. Otherwise read the page as it was
+while that version was current: `mcwiki.py section "Commands" "execute"
+--at 2015-12-31`. Old pages are drawn with
 today's templates, so some template-built parts can show errors, and titles change over
 time (`Commands/execute` was a section of `Commands` back then); the script says when a
 page didn't exist yet.

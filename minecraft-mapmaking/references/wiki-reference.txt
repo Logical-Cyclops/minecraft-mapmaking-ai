@@ -52,23 +52,33 @@ Both scripts take the same commands and print the same text format (tables becom
 1. Run `page` first. It returns the lead plus a numbered list of every section. Never guess
    a section blind.
 2. If an entry below names a Section, pass that section's NAME to `section`. Names work the
-   same in both scripts; the numbers are each script's own.
+   same in both scripts; the numbers are each script's own. A section that only says
+   "Main article: X" holds nothing itself: read X. The wiki splits big pages this way over
+   time, so follow the pointer rather than concluding the information isn't there.
 3. If an entry says "whole page", `full` is fine.
 4. Use `suggest` when unsure of the exact title and `search` for words inside pages (noisy
    for anything but a short item/concept name). Category names are exact and often plural:
    `suggest "Category:Data pack"` lists "Category:Data packs" and "Category:Data pack tags".
+   A title that lands on a disambiguation page ("... may refer to:") isn't the page you
+   want: pick its Java Edition entry. Known traps: Tag, Recipe, Function and Biome
+   definition are all disambiguation pages, so read `page "Tag (Java Edition)"`,
+   `page "Recipe (Java Edition)"`, `page "Function (Java Edition)"` or
+   `page "Biome definition (Java Edition)"`.
 5. FALLBACK DISCOVERY NETS (for anything not named in this file): browse these categories
    with `category`:
      - "Data packs" — every data-driven JSON definition page (advancement, block predicate,
        damage type, density function, dialog, banner pattern, etc.)
      - "Java Edition technical" — file formats, protocol, NBT, ticks, server internals
      - "Resource packs" — smaller, resource-pack-specific
-     - "Sounds", "Textures", "Font" — smaller still; hold pages the two big categories miss
-       (the pages titled `Sound`, `Textures`, `Font` themselves live in these, not in
-       Resource packs)
+     - "Textures" — texture lists and atlas pages that "Resource packs" doesn't hold
+     - "Creative or commands only blocks" — Command Block, Structure Block, Jigsaw Block,
+       Barrier, Light, Structure Void and the test blocks
+   Many core pages sit outside all of these nets; part 3 onward names them.
    Do NOT browse "Commands" or "Tutorials" or "Server" for general discovery:
-     - "Commands" members are individual command subpages (Commands/ability, etc.) — fine
-       for looking up one command's exact syntax, useless for general browsing.
+     - "Commands" members are mostly individual command subpages (Commands/ability, etc.,
+       including removed ones such as Commands/testfor) — fine for looking up one command's
+       exact syntax, useless for general browsing. It also holds Target selectors, Argument
+       types and Slot, which part 3 names.
      - "Tutorials" has 300+ members, the overwhelming majority unrelated general
        survival/building/redstone tutorials — use it only to confirm a specific known
        title, never to browse for gaps.
@@ -82,8 +92,10 @@ Both scripts take the same commands and print the same text format (tables becom
      {{...}} markup), so use it to find WHAT changed, then read that section live.
    - `--at YYYY-MM-DD` on page/section/full: the page as it was on that date. Use it in
      legacy conversions for the full syntax an old version had, which History sections only
-     summarize: `section "Commands" "execute" --at 2015-12-31` gives 1.8's /execute,
-     including its `detect` form. Pick a date from while that version was current (the
+     summarize, when there's no old-format page for it (part 13 lists those; they also work
+     offline): `section "Commands" "execute" --at 2015-12-31` gives 1.8's /execute,
+     including its `detect` form (for /execute itself, `full "Commands/execute (old)"` has
+     the same offline). Pick a date from while that version was current (the
      "Java Edition <version>" page has its release date). Old revisions are drawn with
      today's templates, so template-built parts can show errors; prose and command syntax
      usually survive. Titles change over time: "Commands/execute" didn't exist in 2015 (it
@@ -421,26 +433,83 @@ versions and their snapshots keep the old naming.
 =====================================================================
 
 Title: Commands
-Section: "List of commands" (see also its subsection "Available in Java Edition")
+Section: "Available in Java Edition" (under "List of commands")
 When to use: full list of commands available in the latest version of Minecraft Java
 Edition.
 
 Title: Commands
-Section: whole page (lead + "Usage"/"Syntax"/"Argument types" sections)
-When to use: general information about how commands work — syntax, restrictions, argument
-types, parsing/execution order.
+Section: "Commands guide" (syntax, restrictions, parsing and execution order, output and
+result)
+When to use: general information about how commands work. Skip the Bedrock Edition list.
 
 Category fallback: `category "Commands"` lists every individual
 command's subpage (Commands/ability, Commands/attribute, Commands/advancement, etc.) — use
 this to jump straight to one command's exact syntax page.
+
+Title: Argument types
+Section: the type's own section, named as in the command syntax, e.g.
+"minecraft:block_predicate"
+When to use: the exact format of one argument in a command's syntax (block_state,
+item_predicate, nbt_path, entity, rotation...). Every type is its own section: run `page`
+and read only the one needed.
+
+Title: Target selectors
+Section: "Target selector variables" (@p, @r, @a, @e, @s, @n), "Target selector
+arguments" (type, tag, scores, distance, nbt, predicate, sort and limit, and the rest) and
+"History"
+When to use: any @ selector. A selector argument with a wrong value (a renamed entity type,
+a misspelled tag) silently matches nothing (see the drift warning in part 5). Variables
+are newer than they look: @p, @r and @a predate 1.8, @e is from 1.8 (14w02a), @s from 1.12
+(17w16b) and @n from 1.21 (24w21a); a pack targeting an earlier version can't use them.
+For conversions, "History" lists every change: 1.13 (17w45a) renamed the short arguments
+(r/rm -> distance, c -> limit, m -> gamemode, l/lm -> level, rx/ry -> x_rotation/
+y_rotation) and moved scores into scores={...}. Before 1.11 (16w38a), invalid arguments
+were silently ignored, so an old map can carry broken ones that now cause errors.
+
+Title: NBT path
+Section: whole page ("Nodes" for the syntax, then "Examples")
+When to use: the path in /data get|modify|remove, /execute store and if data, and macro
+`with` sources, e.g. Inventory[0].id or Items[{Slot:0b}].
+
+Title: Text component format
+Section: "Java Edition" (content types, click events, hover events)
+When to use: /tellraw, /title, item names and lore, signs, written books, text displays and
+dialogs. Since 1.21.5 (25w02a) text components in commands and NBT are SNBT rather than
+JSON, and clickEvent/hoverEvent became click_event/hover_event; part 13 has the older form.
+
+Title: Scoreboard
+Section: "Objectives", "Criteria", "Score operations", "Display slots", "Tags" and "Teams"
+When to use: objectives and their criteria, score math, sidebars and teams, and SCOREBOARD
+TAGS ("Tags"): single-word labels stored on an entity, set with /tag and tested with tag=
+in target selectors. These are NOT data pack tags (part 4, Tag (Java Edition)) and not NBT
+tags (part 5, NBT format). Before 1.13 (17w45a), /tag was /scoreboard players tag.
+Statistic names used as criteria (minecraft.custom:..., minecraft.used:...) are on
+"Statistics".
+
+Title: Game rule
+Section: "List of game rules" and "History"
+When to use: /gamerule names and what each one does. 1.21.11 (25w44a) renamed every game
+rule from camelCase to snake_case, so names from older packs or from memory are suspect;
+`mcdatagen.py check` flags unknown ones (part 1c).
+
+Also outside every category net in part 1, so look these up by exact title:
+  - Command context (what /execute changes: executor, position, rotation, dimension...)
+  - Attribute (entity attributes such as scale, gravity, movement speed, reach)
+  - Bossbar (boss bars made with /bossbar)
+  - Particle format (the options /particle takes per particle type)
+  - Hitbox (entity hitbox sizes, e.g. for interaction entities and dx/dy/dz selectors)
+  - World border
+  - Slot (slot names for /item and NBT; the wiki flags it as needing an update)
 
 =====================================================================
 4. DATAPACK AUTHORING
 =====================================================================
 
 Title: Advancement definition
-Section: whole page
-When to use: how advancements are written.
+Section: "JSON format", "Criteria", then the trigger's own section, e.g.
+"minecraft:inventory_changed"
+When to use: how advancements are written. Every trigger is its own section (the page is
+about 72,000 characters), so run `page` and read only the triggers needed.
 
 Title: Data pack
 Section: whole page
@@ -482,10 +551,55 @@ When to use: item/loot modifiers — functions that modify item stacks (stack si
 enchantments, etc.) inside loot tables or via /item.
 
 Title: Structure file
-Section: whole page
+Section: "NBT structure"
 When to use: the .nbt structure-file format used by structure blocks and jigsaw
 structures. (Actual title is "Structure file", singular — not "Structure templates" or
-"Structure file format".)
+"Structure file format".) Most of the page (about 110,000 of 114,000 characters) is lists
+of vanilla structures under "Prebuild structures"; skip those.
+Copying a build from one world into another with structure blocks (look the tutorial up by
+exact title; a stub, but the steps are complete):
+  - Tutorial:Moving structures using structure blocks from world to world
+
+Title: Loot table
+Section: whole page
+When to use: loot table JSON (pools, entries, functions, conditions) and where vanilla uses
+loot tables. Its "Number provider" section only points to the page below.
+
+Title: Number provider
+Section: "Format" (and the table of types under it)
+When to use: every number in loot tables, predicates and item modifiers: constant, uniform
+and other random ranges, scores, storage values. Not in Category:Data packs, so browsing
+that net won't surface it.
+
+Title: Loot context
+Section: whole page
+When to use: which values a loot table, predicate, item modifier or number provider can use
+in each context. Since 26.4 a mismatch stops the pack from loading (part 1c, LOOT
+CONTEXTS).
+
+Title: Predicate
+Section: "Usage" and "JSON format"
+When to use: predicate files and inline conditions (in loot tables, advancements and item
+modifiers), checked with `execute if predicate` or the predicate= selector argument.
+
+Title: Tag (Java Edition)
+Section: whole page
+When to use: DATA PACK tags, the named lists such as #minecraft:logs under
+data/<namespace>/tags/<registry>/, used by commands, recipes, predicates and JSON files.
+Not scoreboard tags (Scoreboard § "Tags", part 3) and not NBT tags. A bare "Tag" lookup
+lands on a disambiguation page (part 1, #4). Function tags are tags too: functions in
+minecraft:load run once at the start of the tick after a (re)load, those in minecraft:tick
+every tick (`page "Function tag (Java Edition)"`).
+
+Title: Pack.mcmeta
+Section: "Format"
+When to use: every field of pack.mcmeta for both pack types (description, min_format and
+max_format, filter, overlays, features, language). The format numbers themselves come from
+the part 10 tables.
+
+Experimental features: in Java Edition, experiments are built-in data packs enabled when a
+world is created (Experiments § "Java Edition" lists them). Folders the game marks
+experimental need a restart rather than /reload (part 12).
 
 Datapack-specific tutorials (all live in Category:Tutorials, NOT Category:Data_packs —
 look them up by exact title directly, don't expect the Data_packs category to surface
@@ -510,16 +624,47 @@ Section: whole page
 When to use: what data versions are with respect to Minecraft worlds.
 
 Title: Java Edition data values
-Section: whole page
-When to use: block, item, and entity ID values from Minecraft 1.13 to present.
+Section: none (the page itself only points to subpages)
+When to use: block, item and entity IDs (and effects, enchantments, biomes, particles,
+structures, features) from Minecraft 1.13 to present. Read the subpage for the kind of ID:
+`full "Java Edition data values/Blocks"`, or the same with /Items, /Entities, /Effects,
+/Enchantments, /Biomes, /Particles, /Structures or /Features instead of /Blocks. Block
+state properties: `section "Block states" "List of block states"`. These pages describe the
+current version; for one exact target version, the ID checker's lists (part 1c) are
+authoritative.
 
 Title: Java Edition pre-flattening data values
-Section: whole page
-When to use: block, item, and entity ID values that predate Minecraft 1.13.
+Section: "IDs" (biome, enchantment and effect IDs) and "Data" (data values per block)
+When to use: numeric IDs and data values that predate Minecraft 1.13. Block, item and
+entity IDs are on subpages:
+`full "Java Edition pre-flattening data values/Block IDs"`, or the same with /Item IDs or
+/Entity IDs instead of /Block IDs.
 
 Title: Data component format
-Section: whole page
-When to use: data components — Minecraft 1.20.5 and beyond.
+Section: "Usage" for the syntax, then the component's own section, named without the
+namespace, e.g. "custom_data" or "item_model"
+When to use: data components — Minecraft 1.20.5 and beyond. The page is about 130,000
+characters and every component is its own section: run `page` and read only the ones
+needed.
+
+Title: Identifier
+Section: "Legal characters" and "Namespaces"
+When to use: namespaced IDs (namespace:path). Allowed in both parts: 0-9, a-z, _ - and .;
+/ only in the path. Also what the minecraft namespace means and how IDs map to files in a
+pack ("Pack contents", under "Java Edition usage").
+
+Title: NBT format
+Section: "SNBT format" (the text form used in commands)
+When to use: SNBT syntax in commands and data packs: data types and their number suffixes
+(b, s, l, f, d), lists and typed arrays, quoting and escaping. Paths into NBT are on
+NBT path (part 3).
+
+ONE ENTITY'S OR BLOCK'S NBT: read that entity's own page § "Entity data" (for a block with
+a block entity, § "Block data"), e.g. `section "Marker" "Entity data"`,
+`section "Interaction" "Entity data"` or `section "Display" "Entity data"`.
+"Entity format" § "Entity format" has the tags every entity shares; avoid its
+"Mob-specific data" section, which is about 92,000 characters. "Block entity format" covers
+block entities in general.
 
 Title: Item format/Before 1.20.5
 Section: whole page
@@ -555,8 +700,9 @@ old name often still names a real (but different) thing:
 =====================================================================
 
 Title: Resource pack
-Section: whole page
+Section: "Java Edition" (behavior, directory structure, contents)
 When to use: how resource packs are made and what can be done with them, at a high level.
+Skip the Bedrock Edition half of the page.
 
 Title: Tutorial:Models
 Section: whole page
@@ -571,11 +717,17 @@ pack.mcmeta.
 These exist as real pages but are NOT in Category:Resource_packs — look them up by exact
 title directly:
   - Textures (lives in Category:Textures)
-  - Font (singular; lives in Category:Font)
-  - Sound (singular; lives in Category:Sounds)
+  - Font (singular; the font as a feature)
+  - Font definition (the font provider JSON; lives in Category:Data packs, not Resource
+    packs)
+  - Sound (singular)
   - Tutorial:Loading a resource pack (lives in Category:Tutorials)
   - Tutorial:Sound directory (lives in Category:Tutorials; also flagged on the wiki itself
     for cleanup/needs-updating/pending-split — treat its content as possibly stale)
+Sound events and the files they play are defined in sounds.json:
+`section "Sounds.json" "File structure"`. The list of every Java sound event,
+`full "Sounds.json/Java Edition values"`, is about 367,000 characters: search it, or check
+one name with the ID checker (part 1c), rather than reading it whole.
 
 Not standalone pages — these are sections of one page, "Missing textures and models":
   - Missing texture (section 1)
@@ -591,8 +743,9 @@ itself is the test:
      1.9). If pack.mcmeta changed, ask them to re-select the pack or restart the game.
   2. Read the client log for WARN or ERROR lines naming the pack's namespace, files,
      models, textures or blockstates. If the game runs on the machine you're on, read
-     `logs/latest.log` in the game folder yourself; otherwise ask the mapmaker to paste
-     those lines (from that file or the launcher's game output). Search for the pack's
+     `logs/latest.log` in the game folder yourself (where that folder is on each operating
+     system: `section ".minecraft" "Location"`); otherwise ask the mapmaker to paste those
+     lines (from that file or the launcher's game output). Search for the pack's
      names rather than for a fixed message: the wording varies by version (e.g. 26.2's
      "Exception loading blockstate definition: ...").
   3. Ask the mapmaker what they see: a black-and-magenta checkerboard is the missing
@@ -617,8 +770,13 @@ Section: whole page
 When to use: what MSMP is and how to set it up, for versions 1.21.9 and beyond.
 
 Title: Server.properties
-Section: whole page
-When to use: server properties and how to configure them.
+Section: "Java Edition" (its "Keys" list has every property)
+When to use: server properties and how to configure them. The rest of the page is the
+Bedrock Edition and Classic variants.
+
+Setting up a test server from scratch (Java, startup script, ops, whitelist, memory, LAN
+and port forwarding; look the tutorial up by exact title):
+  - Tutorial:Setting up a Java Edition server
 
 Title: Server
 Section: "Operator list"
@@ -950,10 +1108,11 @@ For legacy->current conversion in general (any version, any feature): read the "
 section of the relevant wiki page(s), from the offline snapshot when one is installed
 (part 1b; old History entries don't change), otherwise live with mcwiki.py — this gives a
 real chronological changelog, not a guess. History sections list WHAT changed; for the full
-syntax an old version had, read the page as it was while that version was current with
-mcwiki.py --at (part 1, #6). No feature predates its own introduction: loot tables start at
-1.9, functions at 1.12, formal data packs at 1.13 — don't look for history before a feature
-existed.
+syntax an old version had, use its old-format page when there is one (OLD-FORMAT PAGES
+below; they work offline), otherwise read the page as it was while that version was
+current with mcwiki.py --at (part 1, #6). No feature predates its own introduction: loot
+tables start at 1.9, functions at 1.12, formal data packs at 1.13 — don't look for history
+before a feature existed.
 
 1.12 and later: smoothest to convert. Command logic exists as text (.mcfunction files),
 same fundamental format as today, just older syntax/registries.
@@ -980,6 +1139,25 @@ and the command system was overhauled. Before converting pre-1.13 commands, read
 "The Flattening (Java Edition)" and "Java Edition 1.13" § Changes → Command format,
 then each affected command's History section for the details.
 
+OLD-FORMAT PAGES. Some old formats have pages of their own, which are complete, readable
+offline and frozen (an old version doesn't change), so prefer them to --at:
+  - `full "Commands/execute (old)"`: /execute before 1.13, including its detect form
+  - `full "Commands/tp/Before Java Edition 1.13"`
+  - `section "Commands" "Removed from Java Edition"`: every command Java Edition removed
+    (blockdata, entitydata, testfor, stats, replaceitem, ...); most have their own
+    Commands/<name> page
+  - `full "Commands/stats"` and `full "Tutorial:Command stats"`: /stats (1.8 to 1.12),
+    removed in 1.13 (17w45a); /execute store does that job since
+  - `full "Text component format/Before Java Edition 1.21.5"`: JSON text components
+  - Item format/Before 1.20.5 (part 5): item NBT before data components
+  - `section "Potion/Before 1.9" "Data values"`: 1.8 potions, stored as data values
+  - `full "Sounds.json/Java Edition values before 1.9"`: sound event names before 1.9;
+    `full "Java Edition history of sound events"` has the history of each event
+  - `section "Chunk format/Anvil/Before 1.13" "NBT structure"`: pre-1.13 chunks, for the
+    command block extraction below
+  - Resource packs crossing 1.20.2: Mojang's Slicer tool splits old GUI textures into the
+    new sprites (`page "Slicer"`)
+
 CONVERTED IDS AND SELECTORS ARE THE #1 SILENT BREAKAGE. Every entity type, block id, item
 id, and registry key in the source has to be re-verified against the CURRENT registry, not
 just the obvious renames. An old pack carries a mix of vintages, and an id valid at the
@@ -1001,7 +1179,8 @@ behaviors still need that check.
 Extracting command block logic from a pre-1.12 world save (NBT/Anvil format):
   - Command block text lives in per-chunk block-entity NBT data ("Command" string tag)
     inside Anvil-format .mca region files. Documented on: NBT format, Region file format,
-    Anvil file format (all in Category:Java Edition technical).
+    Anvil file format (all in Category:Java Edition technical), and for pre-1.13 chunks
+    Chunk format/Anvil/Before 1.13.
   - When a pre-1.12 conversion is requested and the world save is available, OFFER to
     write/run an extraction script FIRST — don't default straight to asking for manual
     transcription.
