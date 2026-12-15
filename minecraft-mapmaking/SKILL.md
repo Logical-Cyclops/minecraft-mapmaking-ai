@@ -36,6 +36,8 @@ by itself, so don't add checks of your own.
   `skip-update`); each silences only its own question.
 - **It prints `READY`**, or says something was declined: go straight to the task, and don't
   bring a declined question up unless the user does.
+- **It prints a `NOTE` about sandboxes:** settle that first (next paragraph), before asking
+  the user anything.
 - **No Python at all** (neither `python` nor `python3` runs: e.g. "command not found", "not
   recognized", or Windows' message pointing to the Microsoft Store): ask part 1b's Python
   question yourself (the offline wiki question comes from `status` once Python works). If
@@ -43,6 +45,13 @@ by itself, so don't add checks of your own.
   `state.json` in the data folder (`MINECRAFT_MAPMAKING_DATA` if set, otherwise
   `minecraft-mapmaking-data` in the home folder; create it if needed). Without Python,
   read that file yourself: a `declined` date there means don't ask again.
+
+**If your commands run in a sandbox,** it can block the network or hide the data folder,
+which looks just like an outage or a first run. When one of this skill's scripts can't
+connect, can't save, or says nothing is installed or downloaded yet, run the same command
+once more outside the sandbox, through your normal approval prompt, before acting on it. If
+that works, run this skill's scripts that way for the rest of the session. If it says the
+same thing, believe it. Don't turn the sandbox off or change its settings yourself.
 
 Then the task. If the skill was invoked without one, or the request doesn't say what to do,
 ask what they want to do before reading anything. Once the task is known, read only the
@@ -126,12 +135,13 @@ When you see one, or there's no MCP, use your web-fetch tool (`WebFetch` in Clau
 smaller model, so for a large or critical table, spot-check 2–3 values against a dedicated
 page (e.g. a specific version's infobox).
 
-**When the live wiki can't be reached** (`LIVE WIKI UNREACHABLE`: no connection, or the
-wiki answered with an error or a page that isn't data), don't switch on your own; an MCP
-uses the same API and would likely fail too. Tell the user and ask which they'd like: a
-web fetch for the rest of the session (pages can come back summarized), waiting to try
-the live wiki again when they say so, or, if the offline wiki is installed, carrying on
-with it alone and saying which details couldn't be confirmed for their version.
+**When the live wiki can't be reached** (`LIVE WIKI UNREACHABLE`: no connection, also
+outside any sandbox, or the wiki answered with an error or a page that isn't data), don't
+switch on your own; an MCP uses the same API and would likely fail too. Tell the user and
+ask which they'd like: a web fetch for the rest of the session (pages can come back
+summarized), waiting to try the live wiki again when they say so, or, if the offline wiki
+is installed, carrying on with it alone and saying which details couldn't be confirmed for
+their version.
 `WIKI API ERROR` is different: the wiki answered, so the title or revision is the problem;
 check it with `suggest`. A failure isn't remembered: the next session tries the script
 again.

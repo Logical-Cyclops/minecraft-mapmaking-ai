@@ -41,6 +41,7 @@ Reading (newest snapshot in wiki/ unless --zim PATH is given):
 Long output from full and section comes in pieces of up to 8000 characters, cut at line
 breaks, with a note giving the --offset to continue from. mcwiki.py has the same commands for the live wiki.
 """
+import errno
 import hashlib
 import json
 import os
@@ -60,6 +61,13 @@ UA = {"User-Agent": "minecraft-mapmaking-ai (LLM agent skill; wikizim.py; "
                     "+https://github.com/Logical-Cyclops/minecraft-mapmaking-ai)"}
 ZIM_RE = re.compile(r"minecraft\.wiki_en_all(?:_([a-z]+))?_(\d{4}-\d{2})\.zim")
 FLAVOR_ORDER = {"nopic": 0, None: 1, "maxi": 2, "full": 3}   # same month: smallest first
+# Printed (by all three scripts) with any result that a sandbox could have caused: scripts
+# can't tell a blocked network or a hidden folder from a real outage or a first run.
+SANDBOX_NOTE = (
+    "NOTE: if your commands run in a sandbox, it may be blocking the network or hiding "
+    "folders. Before acting on this, run this same command once more outside the sandbox, "
+    "through your normal approval prompt. If that works, run this skill's scripts that way "
+    "for the rest of the session. If it says the same thing, or there's no sandbox, it's real.")
 
 
 # --- paths and state -----------------------------------------------------------------
@@ -81,7 +89,9 @@ def venv_python():
 def load_state():
     try:
         s = json.loads((data_dir() / "state.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        if isinstance(e, OSError) and access_denied(e):
+            raise   # there, but blocked: don't treat the user as new or forget their answers
         s = {}
     s.setdefault("offline_wiki", {})
     s.setdefault("python", {})
@@ -91,6 +101,11 @@ def load_state():
 def save_state(s):
     data_dir().mkdir(parents=True, exist_ok=True)
     (data_dir() / "state.json").write_text(json.dumps(s, indent=2), encoding="utf-8")
+
+
+def access_denied(e):
+    """Was this OSError a blocked folder (no permission, read-only), not a missing file?"""
+    return isinstance(e, PermissionError) or e.errno == errno.EROFS
 
 
 def zim_key(name):
@@ -126,7 +141,8 @@ def rerun_in_venv():
         return
     if vp.exists() and Path(sys.executable).resolve() != vp.resolve():
         sys.exit(subprocess.run([str(vp), str(Path(__file__).resolve())] + sys.argv[1:]).returncode)
-    sys.exit("LIBZIM MISSING: run `wikizim.py status` and offer `wikizim.py setup` to the user.")
+    sys.exit("LIBZIM MISSING: run `wikizim.py status` and offer `wikizim.py setup` to the user.\n"
+             + SANDBOX_NOTE)
 
 
 # --- network -------------------------------------------------------------------------
@@ -195,6 +211,8 @@ def cmd_status(offline=False):
     if first_run:
         print("FIRST RUN: yes (include the data-folder paragraph in your message)")
     asks = []
+    maybe_hidden = first_run   # something looks missing; a sandbox may be hiding it
+    incomplete = False         # the check couldn't finish: no connection, or couldn't save
 
     # 1. Python comes first: the live wiki reader and the ID checker need it too, whatever
     #    the user said about the offline wiki.
@@ -228,6 +246,7 @@ def cmd_status(offline=False):
             print(f"SNAPSHOT: {snap.name}" + (f" (covers releases up to JE {cov})" if cov else ""))
         else:
             print("SNAPSHOT: none")
+        maybe_hidden = maybe_hidden or not snap or (py_ok and not lib)
         newer = None
         if offline:
             print("UPDATE CHECK: skipped (--offline)")
@@ -237,14 +256,21 @@ def cmd_status(offline=False):
         else:
             try:
                 name, size, _, _ = latest_remote()
-                w.update(last_update_check=today, latest_available=name, latest_size=size)
-                save_state(s)
                 newer = (name, size)
                 print(f"UPDATE CHECK: newest snapshot is {name} ({size / 1e9:.1f} GB, checked "
                       f"{today})")
             except (urllib.error.URLError, OSError, RuntimeError, AttributeError) as e:
+                incomplete = True
                 print(f"UPDATE CHECK: couldn't reach download.kiwix.org ({e}); try again next "
                       "session")
+            if newer:
+                w.update(last_update_check=today, latest_available=name, latest_size=size)
+                try:
+                    save_state(s)
+                except OSError as e:
+                    incomplete = True
+                    print(f"COULDN'T SAVE to the data folder ({e}): answers and today's update "
+                          "check won't be remembered")
         name, size = newer or (None, None)
         gb = f"{size / 1e9:.1f} GB" if size else "size unknown"
         if not snap and name:
@@ -266,11 +292,16 @@ def cmd_status(offline=False):
         elif not snap and not name and not offline:
             print("OFFLINE WIKI: can't offer it this session (download server unreachable)")
 
+    if maybe_hidden or incomplete:
+        print("\n" + SANDBOX_NOTE)
     if asks:
         print("\nASK THE USER, in one message (number the questions when there are two; never "
               "run these unasked):")
         for n, a in enumerate(asks, 1):
             print(f"  ({n}) {a}" if len(asks) > 1 else f"  - {a}")
+    elif incomplete:
+        print("\nCHECK INCOMPLETE: once the note above is settled, go straight to the task; the "
+              "next session checks again.")
     else:
         print("\nREADY")
 
@@ -285,7 +316,7 @@ def cmd_setup():
     r = subprocess.run([str(venv_python()), "-m", "pip", "install", "--upgrade", "libzim"])
     if r.returncode or not venv_has_libzim():
         sys.exit("SETUP FAILED: pip couldn't install libzim (needs internet; wheels exist for "
-                 "Windows x64, macOS 13+, Linux x86-64/arm64).")
+                 "Windows x64, macOS 13+, Linux x86-64/arm64).\n" + SANDBOX_NOTE)
     print(f"OK: libzim installed in {v}")
 
 
@@ -675,7 +706,7 @@ def read(cmd, args, zim, offset=0):
     if zim is None:
         snaps = local_snapshots()
         if not snaps:
-            sys.exit(f"NO SNAPSHOT in {wiki_dir()}: run `wikizim.py status`.")
+            sys.exit(f"NO SNAPSHOT in {wiki_dir()}: run `wikizim.py status`.\n{SANDBOX_NOTE}")
         zim = snaps[0]
     w = Wiki(zim)
     z = w.z
@@ -786,7 +817,7 @@ def main(argv):
         try:
             cmd_download(remove_old="--remove-old" in flags)
         except (urllib.error.URLError, OSError, AttributeError) as e:
-            sys.exit(f"DOWNLOAD FAILED: {e}")
+            sys.exit(f"DOWNLOAD FAILED: {e}\n{SANDBOX_NOTE}")
     elif cmd == "decline":
         w["declined"] = date.today().isoformat()
         save_state(s)
@@ -817,4 +848,10 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv)
+    try:
+        main(sys.argv)
+    except OSError as e:
+        if not access_denied(e):
+            raise
+        sys.exit(f"DATA FOLDER BLOCKED: couldn't read or save in {data_dir()} ({e}). Nothing was "
+                 f"saved.\n{SANDBOX_NOTE}")

@@ -148,7 +148,8 @@ Both scripts take the same commands and print the same text format (tables becom
 10. WHEN THE LIVE WIKI CAN'T BE REACHED: mcwiki.py retries twice first (and waits as long
    as the wiki asks when it's busy: HTTP 429/500/502/503/504), then prints LIVE WIKI
    UNREACHABLE with the reason: no connection, a refusal (HTTP 403, possibly a block), or
-   a reply that isn't data (a maintenance or block page). Don't pick a fallback yourself.
+   a reply that isn't data (a maintenance or block page). With no connection, first rule
+   out a sandbox (part 1b, SANDBOXES). Then don't pick a fallback yourself.
    Tell the user and ask which they'd like:
      - a web fetch for the rest of the session (#8; pages can come back summarized);
      - wait, and try the live wiki again when they say so;
@@ -183,6 +184,9 @@ THE STARTUP CHECK — `status`, run at the start of every session, does all the 
     lines. It asks download.kiwix.org for a newer snapshot at most once per calendar day
     (offline, the check is skipped and retried next session). While Python is too old and
     declined, the offline wiki isn't offered at all.
+  - A NOTE about sandboxes: settle it first (SANDBOXES, below), before asking anything.
+  - "CHECK INCOMPLETE": it couldn't connect or couldn't save. Once the note is settled, go
+    straight to the task.
   - "FIRST RUN: yes" (no state.json yet): end your message with the data-folder paragraph
     below.
   - "ASK THE USER" lists the questions, each with what to run on a yes and on a no. Ask
@@ -199,6 +203,17 @@ THE STARTUP CHECK — `status`, run at the start of every session, does all the 
     new one is verified.
   - Needs Python 3.11+. libzim (GPL-3.0-or-later) has wheels for Windows x64, macOS 13+ and
     Linux x86-64/arm64. The .zim is compressed: file-read and grep tools can't read it.
+
+SANDBOXES — some harnesses run terminal commands in a sandbox that blocks the network, hides
+the data folder, or makes it read-only. The scripts can't tell that apart from a real outage
+or a first run, so they print a NOTE with any result a sandbox could have caused: no
+connection, FIRST RUN, SNAPSHOT: none, LIBZIM missing, NO REPORTS, a folder they can't save
+in. Run the same command once more outside the sandbox, through your normal approval prompt:
+  - it works: it was the sandbox. Run this skill's scripts that way for the rest of the
+    session, and don't install or download anything again.
+  - it says the same thing, or there's no sandbox: it's real. Carry on as described for that
+    result.
+Never turn the sandbox off or change its settings yourself; that's the user's choice.
 
 STARTUP MESSAGE — the wording for the ASK THE USER questions. Fill in the <...> parts from
 `status`, and show the real data-folder path it prints (not "~", which Windows users may
@@ -275,6 +290,17 @@ to replace your current one. Should I download it and swap it in? The old one is
 only after the new one has downloaded and checked out. If not, I won't offer this version
 again."
 After a download: "Done. The offline wiki covers releases up to Java Edition <X>."
+
+MOVING THE DATA FOLDER, when the user wants it somewhere else:
+  1. Ask where, then move the whole folder there (if there's one yet).
+  2. Set the MINECRAFT_MAPMAKING_DATA environment variable to the new path permanently, the
+     way the user's system does it. Set only for this session, the next one would go back to
+     the home folder and treat them as a new user.
+  3. Have the user restart the harness, so it picks the variable up.
+  4. Run `status`, outside the sandbox if there is one. DATA DIR must show the new path and
+     SNAPSHOT the same file as before. If it still says LIBZIM: missing, the move broke the
+     library's environment: ask, then run `setup` to reinstall it (about 25 MB; the snapshot
+     isn't downloaded again).
 
 READING — the same commands as mcwiki.py (part 1); the newest snapshot is used, and --zim
 PATH overrides it. Every Title/Section entry in this file works unchanged. Every result

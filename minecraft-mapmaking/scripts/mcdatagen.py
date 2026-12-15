@@ -45,6 +45,9 @@ import zipfile
 from datetime import date
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from wikizim import SANDBOX_NOTE, access_denied  # noqa: E402
+
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 UA = {"User-Agent": "minecraft-mapmaking-ai (LLM agent skill; mcdatagen.py; "
                     "+https://github.com/Logical-Cyclops/minecraft-mapmaking-ai)"}
@@ -326,7 +329,7 @@ class Reports:
         self.dir = report_dir(version)
         if not (self.dir / "meta.json").exists():
             sys.exit(f"NO REPORTS for {version}: run `mcdatagen.py generate {version}` first "
-                     "(ask the user before it downloads anything).")
+                     f"(ask the user before it downloads anything).\n{SANDBOX_NOTE}")
         self._cache = {}
 
     def load(self, name):
@@ -635,6 +638,9 @@ def cmd_check(version, pack):
         print(f"NOTE: /gamerule in {version}'s commands.json isn't a plain list of rule names, "
               "so game rules were NOT checked (Mojang may have changed the format).\n")
     files = [p for p in pack.rglob("*") if p.suffix in (".mcfunction", ".json") and p.is_file()]
+    if not files:
+        sys.exit(f"NOTHING CHECKED: no .mcfunction or .json files found in {pack}. Check the "
+                 f"path.\n{SANDBOX_NOTE}")
     for f in files:
         rel = f.relative_to(pack)
         text = f.read_text(encoding="utf-8", errors="replace")
@@ -924,6 +930,8 @@ def cmd_list():
         meta = json.loads((root / v / "meta.json").read_text(encoding="utf-8"))
         saved = "vanilla files saved" if (root / v / VANILLA).exists() else "no vanilla files"
         print(f"  {v:12} {format_summary(meta)}; {saved}")
+    if not vs:
+        print(SANDBOX_NOTE)
 
 
 def main(argv):
@@ -964,7 +972,12 @@ def main(argv):
             sys.exit(__doc__)
     except urllib.error.URLError as e:
         sys.exit(f"NETWORK ERROR: {e.reason}. Generating needs internet once per version; "
-                 "lookups on cached reports work offline.")
+                 f"lookups on cached reports work offline.\n{SANDBOX_NOTE}")
+    except OSError as e:
+        if not access_denied(e):
+            raise
+        sys.exit(f"FOLDER BLOCKED: couldn't read or write {e.filename or data_dir()} "
+                 f"({e.strerror}).\n{SANDBOX_NOTE}")
 
 
 if __name__ == "__main__":

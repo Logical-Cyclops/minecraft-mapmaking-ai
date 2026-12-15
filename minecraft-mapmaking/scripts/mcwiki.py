@@ -57,8 +57,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from wikizim import (SKIP_CLASSES, Extract, clean, emit, find_section,  # noqa: E402
-                     render, section_slice)
+from wikizim import (SANDBOX_NOTE, SKIP_CLASSES, Extract, clean, emit,  # noqa: E402
+                     find_section, render, section_slice)
 
 API = "https://minecraft.wiki/api.php"
 UA = ("minecraft-mapmaking-ai (LLM agent skill; mcwiki.py; "
@@ -81,6 +81,10 @@ def is_date(s):
 
 class Unreachable(Exception):
     pass
+
+
+class NoConnection(Unreachable):
+    """Never got through to the wiki: an outage, or a sandbox without network access."""
 
 
 class ApiError(Exception):
@@ -123,7 +127,7 @@ def api(**params):
             if attempt < 2:
                 time.sleep(2)
                 continue
-            raise Unreachable(str(getattr(e, "reason", e)) or type(e).__name__)
+            raise NoConnection(str(getattr(e, "reason", e)) or type(e).__name__)
     if isinstance(data, dict) and "error" in data:
         raise ApiError(f"{data['error'].get('code')}: {data['error'].get('info')}")
     return data
@@ -364,6 +368,9 @@ def main(argv):
         pass
     try:
         run(rest[0], rest[1:], opts)
+    except NoConnection as e:
+        sys.exit(f"LIVE WIKI UNREACHABLE ({e}).\n{SANDBOX_NOTE}\nIf it's real: "
+                 f"{UNREACHABLE_ADVICE[0].lower()}{UNREACHABLE_ADVICE[1:]}")
     except Unreachable as e:
         sys.exit(f"LIVE WIKI UNREACHABLE ({e}). {UNREACHABLE_ADVICE}")
     except (KeyError, IndexError, TypeError) as e:
