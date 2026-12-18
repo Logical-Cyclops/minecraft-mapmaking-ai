@@ -17,8 +17,8 @@ It comes with three scripts in `minecraft-mapmaking/scripts/`:
   examples.
 
 Each script identifies itself the same way whenever it connects to a server (the Minecraft
-Wiki for the online wiki reader, Kiwix's download servers for the offline one, and Mojang's
-servers for the ID checker):
+Wiki for the online wiki reader, Kiwix's download servers for the offline one, GitHub for
+checking whether this skill has an update, and Mojang's servers for the ID checker):
 
 ```
 minecraft-mapmaking-ai (LLM agent skill; <script name>; +https://github.com/Logical-Cyclops/minecraft-mapmaking-ai)
@@ -31,7 +31,7 @@ using this skill and where to find it.
 
 1. Ensure you have an LLM harness (such as Claude Code, Opencode, Kimi Code, etc.) with agent-skill capability and the ability to run terminal commands, whether you use it in your terminal or through an IDE.
 
-2. Have Python 3.11 or newer installed. The scripts run on it.
+2. Have Python 3.11 or newer installed (required for the scripts to work).
 
 3. Have your harness copy the `minecraft-mapmaking/` folder from this repo (it contains `SKILL.md`, `references/` and `scripts/`) into its skills directory.
 
@@ -39,9 +39,9 @@ using this skill and where to find it.
 
 5. Optional, for the ID checker: when it's first needed, the agent tells you which Java version is needed to run the game's data generator for your target Minecraft version (e.g. Java 25 for 26.3).
 
-If your harness can't run terminal commands, the skill still works, but with less capability: it reads the wiki through a Minecraft Wiki MCP if you have one installed, such as this one: https://github.com/L3-N0X/Minecraft-Wiki-MCP, otherwise by fetching pages, and the offline wiki and ID checker won't be available.
+If your harness cannot run terminal commands, scripts, or Python, the skill will still work, just with less capability: it will not utilize the offline wiki, ID checker, the skill's method of checking if it has been updated, or run its wiki lookup scripts. Instead, it'll read the wiki through a Minecraft Wiki MCP as a fallback if you have one installed (such as this one: https://github.com/L3-N0X/Minecraft-Wiki-MCP), or if not, via a web fetch.
 
-The first time the skill runs, the agent asks whether you'd like the offline wiki (about 2 GB, plus about 25 MB for the library that reads it), and asks about Python too if it's missing. Each is a separate question, and if you say no to one, it remembers and stops asking about it. When you have the offline wiki, it checks for a newer one at most once a day and offers to swap it in. Everything the skill saves goes into one folder, `minecraft-mapmaking-data` in your home directory. If you'd like it somewhere else, ask the agent to move it.
+The first time the skill runs, the agent asks whether you'd like the offline wiki (about 2 GB, plus about 25 MB for the library that reads it), and asks about installing Python 3.11+ if it's missing. Each is a separate question, and if you say no to one, it remembers and stops asking about it. When you have the offline wiki, it checks for a newer one at most once a day and offers to swap it in when there is one. Everything the skill saves goes into one folder, `minecraft-mapmaking-data` in your home directory. If you'd like it somewhere else, ask the agent to move it. Do note that by default, the agent will check once a day for an update made to this repo's `minecraft-mapmaking` folder and inform you if there is one. You are welcome to tell it that you opt out if you wish to not have that be the default behavior.
 
 Some harnesses run commands in a sandbox that blocks internet access or hides that folder. If yours does, the agent may ask to run the skill's scripts outside the sandbox, so that they can reach the wiki and read what you've already downloaded. If your harness lets you always allow a command, you can do that for the skill's three scripts.
 

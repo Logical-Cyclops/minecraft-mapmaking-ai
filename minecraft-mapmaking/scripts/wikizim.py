@@ -13,8 +13,9 @@ environment variable): wiki/ holds the snapshot and wiki/venv the environment, a
 state.json remembers the user's answers and the date of the last update check.
 
 Setup and upkeep (run `status` at the start of every session):
-  wikizim.py status [--offline]   Python first, then the offline wiki: what's installed and
-                                  what to ask; checks for a newer snapshot at most once per
+  wikizim.py status [--offline]   Python first, then the offline wiki, then this skill's own
+                                  updates: what's installed and what to ask; checks for a
+                                  newer snapshot and a skill update at most once per
                                   calendar day
   wikizim.py setup                create the environment and install libzim (ask first)
   wikizim.py download [--remove-old]
@@ -26,6 +27,12 @@ Setup and upkeep (run `status` at the start of every session):
   wikizim.py skip-update          the user said no to this update only
   wikizim.py decline-python       the user won't install Python 3.11+: stop asking
   wikizim.py undecline-python     the user changed their mind
+
+Updates to this skill (`status` compares its files with GitHub at most once a day):
+  wikizim.py update-skill         replace the files that differ with GitHub's (ask first)
+  wikizim.py skip-skill-update    the user said no to this version only
+  wikizim.py decline-skill-updates    the user wants no more update offers
+  wikizim.py undecline-skill-updates  the user changed their mind
 
 Reading (newest snapshot in wiki/ unless --zim PATH is given):
   wikizim.py info                 snapshot date and newest release it covers
@@ -41,6 +48,7 @@ Reading (newest snapshot in wiki/ unless --zim PATH is given):
 Long output from full and section comes in pieces of up to 8000 characters, cut at line
 breaks, with a note giving the --offset to continue from. mcwiki.py has the same commands for the live wiki.
 """
+import base64
 import errno
 import hashlib
 import json
@@ -59,6 +67,11 @@ from pathlib import Path
 KIWIX_DIR = "https://download.kiwix.org/zim/other/"
 UA = {"User-Agent": "minecraft-mapmaking-ai (LLM agent skill; wikizim.py; "
                     "+https://github.com/Logical-Cyclops/minecraft-mapmaking-ai)"}
+# The skill's own folder on GitHub (the README and anything else outside it don't count),
+# and this installed copy of it.
+REPO_API = "https://api.github.com/repos/Logical-Cyclops/minecraft-mapmaking-ai"
+SKILL_PATH = "minecraft-mapmaking"
+SKILL_DIR = Path(__file__).resolve().parent.parent
 ZIM_RE = re.compile(r"minecraft\.wiki_en_all(?:_([a-z]+))?_(\d{4}-\d{2})\.zim")
 FLAVOR_ORDER = {"nopic": 0, None: 1, "maxi": 2, "full": 3}   # same month: smallest first
 # Printed (by all three scripts) with any result that a sandbox could have caused: scripts
@@ -95,6 +108,7 @@ def load_state():
         s = {}
     s.setdefault("offline_wiki", {})
     s.setdefault("python", {})
+    s.setdefault("skill_updates", {})
     return s
 
 
@@ -170,6 +184,79 @@ def latest_remote():
     return name, size, sha, urls or [KIWIX_DIR + name]
 
 
+def git_hash(b):
+    """The fingerprint git and GitHub give a file's contents (its blob SHA-1)."""
+    return hashlib.sha1(b"blob %d\0" % len(b) + b).hexdigest()
+
+
+def github(path):
+    with get(f"{REPO_API}/{path}", headers={"Accept": "application/vnd.github+json"}) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def remote_skill():
+    """The skill's folder on GitHub's main branch: (folder id, {path in it: fingerprint})."""
+    t = github("git/trees/main?recursive=1")
+    if t.get("truncated"):
+        raise RuntimeError("GitHub's file list came back incomplete")
+    folder, files = None, {}
+    for e in t["tree"]:
+        if e["path"] == SKILL_PATH and e["type"] == "tree":
+            folder = e["sha"]
+        elif e["type"] == "blob" and e["path"].startswith(SKILL_PATH + "/"):
+            rel = e["path"][len(SKILL_PATH) + 1:]
+            if ".." in Path(rel).parts:
+                raise RuntimeError(f"unexpected file path on GitHub: {rel}")
+            files[rel] = e["sha"]
+    if not folder or not files:
+        raise RuntimeError("the skill's folder isn't on GitHub's main branch")
+    return folder, files
+
+
+def matches(rel, sha):
+    """Does this copy's file have that fingerprint? None if the file isn't here. Windows line
+    endings don't count as a difference (a git clone on Windows may add them)."""
+    try:
+        b = (SKILL_DIR / rel).read_bytes()
+    except FileNotFoundError:
+        return None
+    return sha in (git_hash(b), git_hash(b.replace(b"\r\n", b"\n")))
+
+
+def differing(files):
+    """GitHub's files whose copy here differs or is missing. Files only this copy has are
+    ignored: they may be the user's own (removed skill files are handled by leftovers())."""
+    return [rel for rel, sha in sorted(files.items()) if not matches(rel, sha)]
+
+
+def note_removed(su, folder, files):
+    """Save GitHub's latest file list, first noting the files that were on the previous one
+    but aren't any more: removed from the skill. Each keeps its old fingerprint until it's
+    dealt with, so an unedited copy here can be told apart from the user's own files."""
+    removed = su.get("removed", {})
+    for rel, sha in (su.get("files") or {}).items():
+        if rel not in files:
+            removed[rel] = sha
+    su.update(remote=folder, files=files, removed={
+        rel: sha for rel, sha in removed.items()
+        if rel not in files and matches(rel, sha) is not None})
+
+
+def leftovers(su):
+    """Files removed from the skill that this copy still has: (unedited, edited by the user)."""
+    unedited, edited = [], []
+    for rel, sha in sorted(su.get("removed", {}).items()):
+        m = matches(rel, sha)
+        if m is not None:
+            (unedited if m else edited).append(rel)
+    return unedited, edited
+
+
+def git_checkout():
+    """Is this copy the repo itself (a clone)? Then git updates it, not update-skill."""
+    return (SKILL_DIR.parent / ".git").exists()
+
+
 # --- status --------------------------------------------------------------------------
 
 def covers_up_to(zim):
@@ -209,8 +296,10 @@ def cmd_status(offline=False):
     today = date.today().isoformat()
     print(f"DATA DIR: {data_dir()}")
     if first_run:
-        print("FIRST RUN: yes (include the data-folder paragraph in your message)")
+        print("FIRST RUN: yes (include the data-folder and update-check paragraphs in your "
+              "message)")
     asks = []
+    changed = False            # state to save at the end
     maybe_hidden = first_run   # something looks missing; a sandbox may be hiding it
     incomplete = False         # the check couldn't finish: no connection, or couldn't save
 
@@ -265,12 +354,7 @@ def cmd_status(offline=False):
                       "session")
             if newer:
                 w.update(last_update_check=today, latest_available=name, latest_size=size)
-                try:
-                    save_state(s)
-                except OSError as e:
-                    incomplete = True
-                    print(f"COULDN'T SAVE to the data folder ({e}): answers and today's update "
-                          "check won't be remembered")
+                changed = True
         name, size = newer or (None, None)
         gb = f"{size / 1e9:.1f} GB" if size else "size unknown"
         if not snap and name:
@@ -292,11 +376,63 @@ def cmd_status(offline=False):
         elif not snap and not name and not offline:
             print("OFFLINE WIKI: can't offer it this session (download server unreachable)")
 
+    # 3. Updates to this skill: its own folder compared with GitHub, once a day.
+    su = s["skill_updates"]
+    files = None
+    if su.get("declined"):
+        print(f"SKILL UPDATES: turned off by the user on {su['declined']}. Don't mention them; "
+              "if the user asks for them, run `wikizim.py undecline-skill-updates`.")
+    elif not py_ok:
+        print("SKILL UPDATES: not checked (needs Python 3.11+, like the rest of the tools)")
+    elif git_checkout():
+        print("SKILL UPDATES: not checked (this copy is a git clone; update it with git)")
+    elif offline:
+        print("SKILL UPDATE CHECK: skipped (--offline)")
+    elif su.get("last_check") == today and su.get("files"):
+        folder, files, when = su.get("remote"), su["files"], "already checked today"
+    else:
+        try:
+            folder, files = remote_skill()
+            when = f"checked {today}"
+            note_removed(su, folder, files)
+            su["last_check"] = today
+            changed = True
+        except (urllib.error.URLError, OSError, RuntimeError, ValueError, KeyError) as e:
+            incomplete = True
+            print(f"SKILL UPDATE CHECK: couldn't reach GitHub ({e}); try again next session")
+    if files is not None:
+        unedited, edited = leftovers(su)
+        groups = [(label, fs) for label, fs in (
+            ("Updated", differing(files)),
+            ("Removed from the skill (will be deleted)", unedited),
+            ("Removed from the skill, but changed in this copy (will be kept)", edited)) if fs]
+        diff = [f for _, fs in groups for f in fs]
+        if not diff:
+            print(f"SKILL UPDATE CHECK: up to date with GitHub ({when})")
+        elif su.get("skipped") == folder:
+            print(f"SKILL UPDATE CHECK: {len(diff)} file(s) differ from GitHub, but the user said "
+                  "no to this version; don't mention it")
+        else:
+            print(f"SKILL UPDATE CHECK: {len(diff)} file(s) differ from GitHub ({when})")
+            asks.append("SKILL UPDATE: the latest version on GitHub differs from this copy.\n"
+                        + "".join(f"      {label}: {', '.join(fs)}\n" for label, fs in groups)
+                        + "      On yes: `wikizim.py update-skill`. On no: "
+                        "`wikizim.py skip-skill-update`. If they want no more update offers: "
+                        "`wikizim.py decline-skill-updates`.")
+
+    if changed:
+        try:
+            save_state(s)
+        except OSError as e:
+            incomplete = True
+            print(f"COULDN'T SAVE to the data folder ({e}): answers and today's update checks "
+                  "won't be remembered")
+
     if maybe_hidden or incomplete:
         print("\n" + SANDBOX_NOTE)
     if asks:
-        print("\nASK THE USER, in one message (number the questions when there are two; never "
-              "run these unasked):")
+        print("\nASK THE USER, in one message (number the questions when there's more than one; "
+              "never run these unasked):")
         for n, a in enumerate(asks, 1):
             print(f"  ({n}) {a}" if len(asks) > 1 else f"  - {a}")
     elif incomplete:
@@ -304,6 +440,78 @@ def cmd_status(offline=False):
               "next session checks again.")
     else:
         print("\nREADY")
+
+
+def cmd_update_skill():
+    if sys.version_info < (3, 11):
+        sys.exit("PYTHON TOO OLD: updating the skill needs Python 3.11+.")
+    if git_checkout():
+        sys.exit("NOT UPDATED: this copy is a git clone; update it with `git pull` instead.")
+    s = load_state()
+    su = s["skill_updates"]
+    folder, files = remote_skill()
+    note_removed(su, folder, files)
+    diff = differing(files)
+    unedited, edited = leftovers(su)
+    if diff:
+        new = {}
+        for rel in diff:   # everything is downloaded and checked before anything is replaced
+            b = base64.b64decode(github(f"git/blobs/{files[rel]}")["content"])
+            if git_hash(b) != files[rel]:
+                raise RuntimeError(f"{rel} came back damaged")
+            new[rel] = b
+        tmp = []
+        try:
+            for rel, b in new.items():
+                dest = SKILL_DIR / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                t = dest.with_name(dest.name + ".new")
+                t.write_bytes(b)
+                tmp.append((t, dest))
+        except OSError:
+            for t, _ in tmp:
+                t.unlink(missing_ok=True)
+            raise
+        for n, (t, dest) in enumerate(tmp):
+            try:
+                os.replace(t, dest)
+            except OSError as e:   # very unlikely once every new file is written
+                for t2, _ in tmp[n:]:
+                    t2.unlink(missing_ok=True)
+                sys.exit(f"UPDATE INCOMPLETE: couldn't replace {dest.name} ({e}); "
+                         f"{n} of {len(tmp)} files were replaced. Run `wikizim.py update-skill` "
+                         f"again.\n{SANDBOX_NOTE}")
+    for rel in unedited:   # removed from the skill, and never edited here: a leftover
+        try:
+            (SKILL_DIR / rel).unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            sys.exit(f"UPDATE INCOMPLETE: the changed files were replaced, but {rel} (removed "
+                     f"from the skill) couldn't be deleted ({e}). Run `wikizim.py update-skill` "
+                     f"again.\n{SANDBOX_NOTE}")
+        d = (SKILL_DIR / rel).parent
+        while d != SKILL_DIR and d.is_dir() and not any(d.iterdir()):
+            d.rmdir()   # a folder the removal left empty
+            d = d.parent
+    su.update(last_check=date.today().isoformat(), removed={})
+    su.pop("skipped", None)
+    try:
+        save_state(s)
+    except OSError:
+        pass   # the files are updated either way; the next check just looks again
+    if not (diff or unedited or edited):
+        print("UP TO DATE: the installed skill already matches GitHub; nothing was changed.")
+        return
+    if diff:
+        print(f"UPDATED in {SKILL_DIR}: {', '.join(diff)}.")
+    if unedited:
+        print(f"DELETED (removed from the skill): {', '.join(unedited)}.")
+    if edited:
+        print(f"KEPT: {', '.join(edited)}. These were removed from the skill, but the user had "
+              "changed them, so they were left in place; tell the user, who can delete them.")
+    if "SKILL.md" in diff:
+        print("SKILL.md changed: read it again now and follow the new version from here on.")
 
 
 def cmd_setup():
@@ -839,6 +1047,34 @@ def main(argv):
         w["skipped"] = w.get("latest_available")
         save_state(s)
         print(f"OK: won't offer {w['skipped']} again; a later snapshot will still be offered.")
+    elif cmd == "update-skill":
+        try:
+            cmd_update_skill()
+        except OSError as e:
+            if isinstance(e, urllib.error.HTTPError) and e.code in (403, 429):
+                sys.exit(f"UPDATE FAILED: GitHub refused (HTTP {e.code}), probably its hourly "
+                         "limit for requests without an account. Nothing was changed; try again "
+                         "in an hour.")
+            if not isinstance(e, urllib.error.URLError) and access_denied(e):
+                sys.exit(f"SKILL FOLDER BLOCKED: couldn't write in {SKILL_DIR} ({e}). Nothing "
+                         f"was changed.\n{SANDBOX_NOTE}")
+            sys.exit(f"UPDATE FAILED: {e}. Nothing was changed.\n{SANDBOX_NOTE}")
+        except (RuntimeError, ValueError, KeyError) as e:
+            sys.exit(f"UPDATE FAILED: {e}. Nothing was changed.")
+    elif cmd == "skip-skill-update":
+        su = s["skill_updates"]
+        su["skipped"] = su.get("remote")
+        save_state(s)
+        print("OK: won't offer this version of the skill again; a later one will still be offered.")
+    elif cmd == "decline-skill-updates":
+        s["skill_updates"]["declined"] = date.today().isoformat()
+        save_state(s)
+        print("OK: won't check for updates to this skill again (undo with "
+              "`wikizim.py undecline-skill-updates`).")
+    elif cmd == "undecline-skill-updates":
+        s["skill_updates"].pop("declined", None)
+        save_state(s)
+        print("OK: run `wikizim.py status` to check for an update now.")
     elif cmd in READ_NEED:
         if len(args) < READ_NEED[cmd]:
             sys.exit(__doc__)

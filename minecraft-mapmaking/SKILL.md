@@ -26,14 +26,17 @@ surface the real constraints instead of guessing past them.
 
 At the start of every session that uses this skill, run
 `python scripts/wikizim.py status` (the script is in this skill's folder; use `python3`
-where `python` isn't Python 3). It checks Python first, then the offline wiki, and says
-what to ask the user. It limits the check for a newer offline wiki to once per calendar day
-by itself, so don't add checks of your own.
+where `python` isn't Python 3). It checks Python first, then the offline wiki, then
+whether this skill has an update on GitHub, and says what to ask the user. It limits the
+checks for a newer offline wiki and a skill update to once per calendar day by itself, so
+don't add checks of your own.
 
 - **It prints `ASK THE USER`:** ask everything listed in one message, worded as in the
-  reference's part 1b ("STARTUP MESSAGE"), and run the commands it names only on a yes. On
-  a no, run the command it names for that question (`decline-python`, `decline` or
-  `skip-update`); each silences only its own question.
+  reference's part 1b ("STARTUP MESSAGE"), then wait for the answers before starting the
+  task, and run the commands it names only on a yes. On a no, run the command it names
+  for that question (`decline-python`, `decline`, `skip-update` or `skip-skill-update`;
+  `decline-skill-updates` if they want no more skill update offers); each silences only
+  its own question. After `update-skill`, follow what it prints.
 - **It prints `READY`**, or says something was declined: go straight to the task, and don't
   bring a declined question up unless the user does.
 - **It prints a `NOTE` about sandboxes:** settle that first (next paragraph), before asking

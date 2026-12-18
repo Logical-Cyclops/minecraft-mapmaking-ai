@@ -171,9 +171,10 @@ visible folder, minecraft-mapmaking-data in the user's home (MINECRAFT_MAPMAKING
 overrides it):
   wiki/            the snapshot, plus wiki/venv (a private Python environment with libzim)
   reports/<ver>/   data-generator reports (part 1c)
-  state.json       the user's answers and the last update check:
+  state.json       the user's answers and the last update checks:
                    {"python": {"declined": DATE},
-                    "offline_wiki": {"declined": DATE, "last_update_check": DATE, ...}}
+                    "offline_wiki": {"declined": DATE, "last_update_check": DATE, ...},
+                    "skill_updates": {"declined": DATE, "last_check": DATE, ...}}
 
 THE STARTUP CHECK — `status`, run at the start of every session, does all the checking:
   - PYTHON comes first, whatever was said about the offline wiki: OK (mcwiki.py and the ID
@@ -184,16 +185,26 @@ THE STARTUP CHECK — `status`, run at the start of every session, does all the 
     lines. It asks download.kiwix.org for a newer snapshot at most once per calendar day
     (offline, the check is skipped and retried next session). While Python is too old and
     declined, the offline wiki isn't offered at all.
+  - Then this skill's own updates: at most once per calendar day it compares the files in
+    this skill's folder with the latest version on GitHub (the repo's README and anything
+    else outside the folder don't count) and lists the files that differ in up to three
+    groups: Updated; Removed from the skill (will be deleted), for files deleted on GitHub
+    that this copy still has unedited; and Removed from the skill, but changed in this copy
+    (will be kept). Files the user added themselves are never listed or touched. It can't tell which side is newer, only
+    that they differ, so never update unasked. Turned off by the
+    user: don't mention updates. Not checked with Python older than 3.11, or in a git clone
+    of the repo (git updates that).
   - A NOTE about sandboxes: settle it first (SANDBOXES, below), before asking anything.
   - "CHECK INCOMPLETE": it couldn't connect or couldn't save. Once the note is settled, go
     straight to the task.
   - "FIRST RUN: yes" (no state.json yet): end your message with the data-folder paragraph
-    below.
+    and the update-check paragraph below.
   - "ASK THE USER" lists the questions, each with what to run on a yes and on a no. Ask
     them all in one message, worded as in STARTUP MESSAGE below, and run nothing until the
-    user answers. On a no, run the command it names (decline-python, decline or
-    skip-update); each one silences only its own question, and undecline-python /
-    undecline reverse them. A Python decline blocks nothing: if Python 3.11+ works later,
+    user answers. On a no, run the command it names (decline-python, decline,
+    skip-update or skip-skill-update, or decline-skill-updates if the user wants no more
+    skill update offers); each one silences only its own question, and undecline-python /
+    undecline / undecline-skill-updates reverse them. A Python decline blocks nothing: if Python 3.11+ works later,
     the tools just work and the offline wiki question comes back.
   - Yes to the offline wiki: `setup` (installs libzim, ~25 MB), then `download` (resumable,
     picks the fastest mirror, SHA-256 verified). Yes to both questions while Python is
@@ -201,6 +212,12 @@ THE STARTUP CHECK — `status`, run at the start of every session, does all the 
     After a download, tell the user the "covers releases up to" version it prints.
   - Yes to an update: `download --remove-old`, which deletes the old snapshot only after the
     new one is verified.
+  - Yes to a skill update: `update-skill`. It downloads the files that differ, checks them,
+    and replaces them only once all of them have arrived intact (nothing is backed up), then
+    deletes the removed files the user never edited. If it says SKILL.md changed, read
+    SKILL.md again and follow the new version. If it lists KEPT files, tell the user they
+    were removed from the skill but kept because they'd changed them, so they can delete
+    them.
   - Needs Python 3.11+. libzim (GPL-3.0-or-later) has wheels for Windows x64, macOS 13+ and
     Linux x86-64/arm64. The .zim is compressed: file-read and grep tools can't read it.
 
@@ -234,6 +251,9 @@ not know). With both questions (Python missing or too old):
     summarized instead of with every detail word for word.
   - I won't be able to run the ID checker, so I'll verify those against the wiki instead of
     the game's own data reports, which is less reliable.
+  - Without Python 3.11 or newer, I can't check for updates to this skill either, so you'd
+    need to check its GitHub page (https://github.com/Logical-Cyclops/minecraft-mapmaking-ai)
+    yourself now and then.
   - The offline wiki in (2) won't be possible.
 
   **(2) An offline copy of the Minecraft Wiki** (Kiwix's snapshot from <Month YYYY>, about
@@ -278,18 +298,36 @@ not know). With both questions (Python missing or too old):
   Deleting that folder removes all of it. If you'd like it somewhere else, just ask and
   I'll walk you through moving it.
 
+  I also check once a day whether this skill has an update on GitHub. If it does, I'll tell
+  you which files changed and ask before installing it.
+
 With only the offline wiki question (Python works): the heading is "Before we start, one
 optional setup question:"; leave out (1), the numbering and "This needs Python from (1).";
 the "If you'd rather not" paragraph ends with "Either way, I won't ask again."; leave out
 "You can say yes or no to each…"; the folder list says "your answer to this question" and
 "the offline wiki, if you choose it". If LIBZIM is already installed, leave the library out
-of the "Setting it up" sentence. Leave out the data-folder paragraph unless status printed
-"FIRST RUN: yes".
+of the "Setting it up" sentence. Leave out the data-folder and update-check
+paragraphs unless status printed "FIRST RUN: yes"; leave out the update-check one also when
+status says skill updates aren't checked.
 An update: "A newer offline wiki snapshot is available, from <Month YYYY> (about <N> GB),
 to replace your current one. Should I download it and swap it in? The old one is deleted
 only after the new one has downloaded and checked out. If not, I won't offer this version
 again."
 After a download: "Done. The offline wiki covers releases up to Java Edition <X>."
+A skill update (asked as the last question if there are others), with one line for each
+group status lists, and none for the groups it leaves out:
+
+  This skill has an update on GitHub. Should I install it?
+  - **Updated:** <files>
+  - **Removed from the skill:** <files> (I'll delete it / them)
+  - **Removed from the skill, but you've changed it:** <files> (I'll keep it / them)
+
+  Any changes you've made to the updated files yourself will be overwritten.
+
+  If you say no, I won't offer this update again. I can also stop checking for updates
+  altogether.
+
+Leave out the "overwritten" sentence when there's no Updated line.
 
 MOVING THE DATA FOLDER, when the user wants it somewhere else:
   1. Ask where, then move the whole folder there (if there's one yet).
