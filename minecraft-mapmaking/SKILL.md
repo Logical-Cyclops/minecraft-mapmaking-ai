@@ -157,8 +157,10 @@ table for that pack type (data packs and resource packs have separate numbers). 
 gives a range (`supported_formats`, or a `min_format` and `max_format` that differ,
 including an open-ended maximum like `2147483647`), **ask the mapmaker which
 version(s) the pack is meant to work in** and use their answer. With no `pack.mcmeta`, use
-the version the user named, or ask. If they name several versions, run the ID check below
-against each one and apply the snapshot's version gate to the newest.
+the version the user named, or ask. If the user names a different version than the one
+`pack.mcmeta` targets, ask which one to write for before starting. If they name several
+versions, run the ID check below against each one and apply the snapshot's version gate
+to the newest.
 
 ## Offline wiki snapshot (`scripts/wikizim.py`)
 
