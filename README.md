@@ -1,8 +1,8 @@
 # About
 
-An LLM skill file that turns your AI agent into a Minecraft Java
-Edition mapmaking assistant. It instructs your agent
-where in the Minecraft Wiki it's supposed to search for mapmaker-related information, and to prioritize reading the game's own data over the wiki for names and file formats (IDs, commands, folders and so on) when the optional ID checker below is set up, since the wiki can lag behind freshly released versions or contain mistakes. That way it assists with a mapmaking dev task as efficiently and as competently as possible, with far fewer hallucinations and syntax errors than it would without it.
+**NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.**
+
+An LLM skill file that turns your AI agent into a Minecraft Java Edition mapmaking assistant. It works by telling your agent not to rely on its training data for anything mapmaking-related, and to instead consult your project's setup (its version and conventions), the game's own data, and the Minecraft Wiki (the skill shows the agent where in the wiki it needs to look to find the information it needs). When the optional ID checker below is set up, the game's own data (generated from its jar file) comes first for names and file formats (IDs, commands, folders and so on), since the wiki can lag behind freshly released versions or contain mistakes. That way it assists with a mapmaking dev task as efficiently and as competently as possible, with far fewer hallucinations and syntax errors than it would otherwise.
 
 It comes with three scripts in `minecraft-mapmaking/scripts/`:
 
@@ -59,6 +59,13 @@ https://www.youtube.com/playlist?list=PLDro7Rr0m9_I
 - Get `pack.mcmeta` and the folder structure right for your version.
 - Update an old data/resource pack to the latest version.
 - Build on the project you already have instead of inventing its own structure.
+- Understand Minecraft's version names, both the old ones (`1.21.11`, snapshot codes like
+  `25w31a`) and the year-based ones used since 26.1 (`26.3`, `26.4-snapshot-10`, `26.4-pre-3`,
+  `26.4-rc-1`), and what changed between them, such as data pack folder names becoming
+  singular in 1.21 and the world save folder being reorganized in 26.1.
+- Help with packs for snapshots, pre-releases and release candidates as well as full
+  releases, using the wiki's changelog page for that development version (when the wiki
+  has one) and checking IDs against that version's own game data.
 
 **Check**
 - Check every ID, command and game rule in your data pack against the game's own lists,
@@ -66,8 +73,9 @@ https://www.youtube.com/playlist?list=PLDro7Rr0m9_I
   nothing since 1.21.5).
 - Tell you whether a change needs `/reload` or a full restart.
 
-**Look things up**
-- Read the Minecraft Wiki word for word, live or offline, with nothing summarized.
+**Look things up and give advice**
+- Read the Minecraft Wiki (word for word, live or offline) to answer questions about syntax
+  or technical details you have trouble remembering or understanding.
 - Show you the game's own vanilla files for your version as a starting point.
 - Help with server setup: RCON, `server.properties` and permissions.
 - Help with practical techniques: tick-based timers and delays, raycasting, falling blocks,
@@ -133,7 +141,13 @@ All three write correct datapack code. The difference is how much they can keep 
   out from the redstone around the command blocks. It costs a lot more than Opus, so you
   shouldn't need it for anything else.
 
+## Community
+
+You can join this project's Discord server here: https://discord.gg/fFHRYZJU8g. You will need to apply to join.
+
 ## Disclaimers
+
+- NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. This skill is also not affiliated with or endorsed by the Minecraft Wiki, Weird Gloop (which hosts it) or Kiwix.
 
 - I cannot attest to whether this skill file will deliver good results on all LLM models and harnesses. Claude, Gemini, and their accompanying harnesses (Claude Code, Antigravity) were the only ones I have tried and tested this on, so your mileage will vary with other models and harnesses.
 
